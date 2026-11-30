@@ -25,6 +25,13 @@ const (
 	cloudRealm  = "cloud"
 	deviceRealm = "device"
 	userAuthID  = "alice"
+
+	machineAuthID = "edge"
+	machineID     = "machine"
+	hubName       = "localhost"
+	procedureKeys = "keys"
+	appPrefix     = "com.deskconn."
+	roleMember    = "member"
 )
 
 type cloudPolicy struct{}
@@ -51,7 +58,7 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 	keyExpiry := time.Now().Add(time.Hour).Unix()
 	require.NoError(t, err)
 	defer service.Close()
-	require.NoError(t, service.Register("keys", func(_ context.Context, _ *api.Invocation) *api.Result {
+	require.NoError(t, service.Register(procedureKeys, func(_ context.Context, _ *api.Invocation) *api.Result {
 		publication := service.Publish("add.machine").
 			Args("carol", "key3", "member").
 			Acknowledge(true).
@@ -91,7 +98,7 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 	directory := t.TempDir()
 	public, private, err := auth.GenerateCryptoSignKeyPair()
 	require.NoError(t, err)
-	credentials := app.Credentials{Realm: deviceRealm, AuthID: "edge", PublicKey: public, PrivateKey: private}
+	credentials := app.Credentials{Realm: deviceRealm, AuthID: machineAuthID, PublicKey: public, PrivateKey: private}
 	data, err := json.Marshal(credentials)
 	require.NoError(t, err)
 	credentialsPath := filepath.Join(directory, "credentials.json")
@@ -111,15 +118,15 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 				}
 			}
 		},
-		Address: listener.Address, TLSConfig: &tls.Config{ServerName: "localhost", MinVersion: tls.VersionTLS13},
-		RootCertificates: [][]byte{listener.Certificate}, Realm: cloudRealm, MachineID: "machine",
+		Address: listener.Address, TLSConfig: &tls.Config{ServerName: hubName, MinVersion: tls.VersionTLS13},
+		RootCertificates: [][]byte{listener.Certificate}, Realm: cloudRealm, MachineID: machineID,
 		CredentialsFile: credentialsPath, PrincipalsFile: principalsPath,
-		ProcedureListKeys: "keys", TopicKeyAddedFormat: "add.%s", TopicKeyRemovedFormat: "remove.%s",
+		ProcedureListKeys: procedureKeys, TopicKeyAddedFormat: "add.%s", TopicKeyRemovedFormat: "remove.%s",
 		ICEServers:        []api.WebRTCICEServer{{URLs: []string{"stun:127.0.0.1:9"}}},
 		TopicDetachFormat: "detach.%s", RetryInterval: 10 * time.Millisecond,
 	}
 	go func() {
-		application := &app.App{Session: localSession, Prefixes: []string{"com.deskconn."},
+		application := &app.App{Session: localSession, Prefixes: []string{appPrefix},
 			DatagramChannel: func(connectionID string, channel *api.WebRTCDataChannel) {
 				connectionIDs <- connectionID
 				if channel.Label() == "vpn-data" {
@@ -220,7 +227,7 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 
 	// A client of XConn's managed path reaches the device directly too, as it advertises with
 	// Expose, and gets the same procedures and streams there.
-	tlsConfig := &tls.Config{ServerName: "localhost", MinVersion: tls.VersionTLS13, RootCAs: x509.NewCertPool()}
+	tlsConfig := &tls.Config{ServerName: hubName, MinVersion: tls.VersionTLS13, RootCAs: x509.NewCertPool()}
 	certificate, err := x509.ParseCertificate(listener.Certificate)
 	require.NoError(t, err)
 	tlsConfig.RootCAs.AddCert(certificate)
@@ -343,7 +350,7 @@ func TestCloudReconnectStopsDuringRetryDelay(t *testing.T) {
 			directory := t.TempDir()
 			credentialsPath := filepath.Join(directory, "credentials.json")
 			credentials, err := json.Marshal(app.Credentials{
-				Realm: deviceRealm, AuthID: "edge", PrivateKey: "unused",
+				Realm: deviceRealm, AuthID: machineAuthID, PrivateKey: "unused",
 			})
 
 			require.NoError(t, err)
@@ -352,10 +359,10 @@ func TestCloudReconnectStopsDuringRetryDelay(t *testing.T) {
 			failures := make(chan error, 16)
 			finished := make(chan error, 1)
 			go func() {
-				finished <- app.Run(ctx, &app.App{Session: session, Prefixes: []string{"com.deskconn."}}, &app.CloudConfig{
-					Address: "127.0.0.1:1", Realm: cloudRealm, MachineID: "machine",
+				finished <- app.Run(ctx, &app.App{Session: session, Prefixes: []string{appPrefix}}, &app.CloudConfig{
+					Address: "127.0.0.1:1", Realm: cloudRealm, MachineID: machineID,
 					CredentialsFile: credentialsPath, PrincipalsFile: filepath.Join(directory, "principals.json"),
-					ProcedureListKeys: "keys", RootCertificates: [][]byte{[]byte("invalid certificate")},
+					ProcedureListKeys: procedureKeys, RootCertificates: [][]byte{[]byte("invalid certificate")},
 					RetryInterval: retry, OnError: func(err error) { failures <- err },
 				})
 			}()

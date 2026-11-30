@@ -77,6 +77,11 @@ func NewBridge(ctx context.Context, remote *api.Session, app *App) (*api.Bridge,
 	}
 	if app.NewSession != nil {
 		config.NewSession = func(_ context.Context, caller api.CallerIdentity) (*api.Session, error) {
+			// A caller whose access was revoked gets no session: what it still sends over a
+			// connection it opened before, such as through the Hub, goes nowhere.
+			if !app.Access.Allowed(caller.AuthID) {
+				return nil, fmt.Errorf("access of %s to this machine was revoked", caller.AuthID)
+			}
 			return app.NewSession(caller.AuthID, caller.AuthRole)
 		}
 	}

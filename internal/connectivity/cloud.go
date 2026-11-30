@@ -21,6 +21,9 @@ const (
 	cloudEventRevoke = "revoke"
 )
 
+// procedureKillByAuthID is the WAMP meta procedure that ends every session of an authid.
+const procedureKillByAuthID = "wamp.session.kill_by_authid"
+
 const (
 	ProcedureWebRTCOffer     = "com.deskconn.webrtc.offer"
 	TopicAnswererOnCandidate = "com.deskconn.webrtc.answerer.on_candidate"
@@ -142,6 +145,18 @@ func runAttached(
 		return false, err
 	}
 	defer bridge.Close()
+	// Revoking a user's access also ends what they already have open: their direct sessions on
+	// the device router, and the sessions each caller gets on the app layer, which carry their
+	// shells and streams, routed ones too.
+	endSessions := func(ctx context.Context, authIDs []string) {
+		for _, authID := range authIDs {
+			for _, session := range []*api.Session{local, app.Session} {
+				if killed := session.Call(procedureKillByAuthID).Arg(authID).ExecuteContext(ctx); killed.Err != nil {
+					log.Printf("end the sessions of %s, whose access was revoked: %v", authID, killed.Err)
+				}
+			}
+		}
+	}
 	delay := config.RetryInterval
 	if delay == 0 {
 		delay = time.Second
@@ -151,7 +166,7 @@ func runAttached(
 	}
 	initial := delay
 	for {
-		detached, cycleError := cloudCycle(ctx, app, config, credentials, machineID, router, policy)
+		detached, cycleError := cloudCycle(ctx, app, config, credentials, machineID, router, policy, endSessions)
 		if ctx.Err() != nil {
 			return false, nil
 		}
@@ -188,6 +203,7 @@ func cloudCycle(
 	machineID string,
 	router *api.Router,
 	policy *Authenticator,
+	endSessions func(context.Context, []string),
 ) (detached bool, cycleError error) {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
@@ -307,6 +323,7 @@ func cloudCycle(
 		if err = app.Access.Listed(listed, previous); err != nil {
 			return false, err
 		}
+		endSessions(initialization, unlisted(listed, previous))
 	}
 	routeContext := fmt.Sprintf("hub=%s realm=%s procedures=%q prefixes=%q",
 		config.Address, credentials.Realm, app.Procedures, app.Prefixes)
@@ -367,7 +384,10 @@ func cloudCycle(
 			case "remove":
 				err = policy.removeKeys(update.event)
 			case cloudEventRevoke:
-				err = revokeAccess(policy, app.Access, update.event)
+				var revoked []string
+				if revoked, err = revokeAccess(policy, app.Access, update.event); err == nil {
+					endSessions(ctx, revoked)
+				}
 			}
 			if err != nil {
 				return false, err
@@ -376,17 +396,25 @@ func cloudCycle(
 	}
 }
 
-// revokeAccess applies the revocation of a user's access: its keys no longer let it in, and
-// access records it.
-func revokeAccess(policy *Authenticator, access *Access, event *api.Event) error {
-	authID, err := event.ArgString(0)
-	if err != nil {
-		return err
+// revokeAccess applies the revocation of a user's access, and returns who lost it: the user,
+// and their own machines, which this one trusted for as long as the user had access. Their keys
+// no longer let them in, and access records them.
+func revokeAccess(policy *Authenticator, access *Access, event *api.Event) ([]string, error) {
+	if len(event.Args()) == 0 {
+		return nil, fmt.Errorf("access revocation names no one")
 	}
-	if err = policy.removePrincipal(authID); err != nil {
-		return err
+	authIDs := make([]string, len(event.Args()))
+	for index := range authIDs {
+		authID, err := event.ArgString(index)
+		if err != nil {
+			return nil, err
+		}
+		if err = policy.removePrincipal(authID); err != nil {
+			return nil, err
+		}
+		authIDs[index] = authID
 	}
-	return access.Revoke(authID)
+	return authIDs, access.Revoke(authIDs...)
 }
 
 type cloudDisconnected struct{ message string }

@@ -18,6 +18,8 @@ const (
 	userBen = "ben"
 	userCat = "cat"
 	userDan = "dan"
+
+	annMachine = "ann-machine"
 )
 
 // changes collects what an Access's OnChange is called with.
@@ -84,23 +86,30 @@ func TestAccessFollowsTheCompleteList(t *testing.T) {
 func TestRevokedUsersKeysNoLongerLetThemIn(t *testing.T) {
 	dir := t.TempDir()
 	policy := app.NewAuthenticator([]*app.CryptosignPrincipal{
-		{AuthID: userAnn, AuthRole: "member", AuthorizedKeys: []string{"ann-key"}},
-		{AuthID: userBen, AuthRole: "member", AuthorizedKeys: []string{"ben-key"}},
+		{AuthID: userAnn, AuthRole: roleMember, AuthorizedKeys: []string{"ann-key"}},
+		{AuthID: userBen, AuthRole: roleMember, AuthorizedKeys: []string{"ben-key"}},
+		{AuthID: annMachine, AuthRole: roleMember, AuthorizedKeys: []string{"ann-machine-key"}},
 	}, filepath.Join(dir, "principals.json"))
 	access, err := app.OpenAccess(filepath.Join(dir, "revoked-access.json"))
 	require.NoError(t, err)
 
-	require.NoError(t, app.RevokeAccess(policy, access, api.NewEvent([]any{userAnn}, nil, nil)))
+	// Ann, and her own machine, which this one trusted for as long as she had access.
+	revoked, err := app.RevokeAccess(policy, access, api.NewEvent([]any{userAnn, annMachine}, nil, nil))
+	require.NoError(t, err)
+	require.Equal(t, []string{userAnn, annMachine}, revoked)
 	require.False(t, access.Allowed(userAnn))
+	require.False(t, access.Allowed(annMachine))
 	login := func(id, key string) error {
 		hello := messages.NewHello(deviceRealm, id, nil, nil, []string{"cryptosign"})
 		_, err := policy.Authenticate(auth.NewCryptoSignRequest(hello, key))
 		return err
 	}
 	require.Error(t, login(userAnn, "ann-key"))
+	require.Error(t, login(annMachine, "ann-machine-key"))
 	require.NoError(t, login(userBen, "ben-key"))
 	principals, err := app.ReadPrincipalsFromFile(filepath.Join(dir, "principals.json"))
 	require.NoError(t, err)
 	require.Len(t, principals, 1, "kept so")
-	require.Error(t, app.RevokeAccess(policy, access, api.NewEvent(nil, nil, nil)), "an event without a user")
+	_, err = app.RevokeAccess(policy, access, api.NewEvent(nil, nil, nil))
+	require.Error(t, err, "an event without a user")
 }

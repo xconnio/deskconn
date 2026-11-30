@@ -82,12 +82,16 @@ from then on, over connections opened before the revocation too. Other users' se
 Changing a user's role, signing out of a device or a login key expiring isn't a revocation.
 
 - **In user mode**, the account service publishes `com.deskconn.desktop.<machine>.access.revoke` with
-  the user's authid when the machine's owner removes them. A connected machine applies it at once: it
-  also drops the user's keys, so they can't connect directly either.
+  the user's authid, then those of the user's own machines, which the machine trusted for as long as
+  the user had access, when the machine's owner removes them. A connected machine applies it at once:
+  it drops their keys, so they can't connect directly, ends every session they have open, direct ones
+  and those of their calls through the Hub (with their shells, file transfers and other streams), and
+  serves nothing more they send over a connection opened before.
 - **A machine that isn't connected** can't be told. It applies the revocation when it reconnects, from
   the account service's list of who has access (`access_complete`), which names every user with access,
-  with keys or without: a user who had access and isn't on it lost it. Until then nothing is enforced
-  for that revocation; the Hub already refuses the user new connections to the machine.
+  with keys or without: a user who had access and isn't on it lost it, and their sessions end as above.
+  Until then nothing is enforced for that revocation; the Hub already refuses the user new connections
+  to the machine.
 - **Revocations are kept** in `~/.deskconn/revoked-access.json`, so a restarted daemon refuses the user
   and ends whatever sessions a revocation left behind, before and as it serves requests. A user given
   access again (a key of theirs added, or listed again) is let back in, to new sessions.

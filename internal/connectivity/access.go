@@ -75,13 +75,19 @@ func (a *Access) Granted(authIDs ...string) error {
 // Listed records the cloud's complete list of who has access: listed users have it, and the
 // users known before (previous) who aren't listed lost it.
 func (a *Access) Listed(listed map[string]bool, previous []string) error {
-	var revoked []string
+	return a.update(unlisted(listed, previous), slices.Collect(maps.Keys(listed)),
+		func(authID string) bool { return listed[authID] })
+}
+
+// unlisted is who of previous isn't listed.
+func unlisted(listed map[string]bool, previous []string) []string {
+	var missing []string
 	for _, authID := range previous {
 		if !listed[authID] {
-			revoked = append(revoked, authID)
+			missing = append(missing, authID)
 		}
 	}
-	return a.update(revoked, slices.Collect(maps.Keys(listed)), func(authID string) bool { return listed[authID] })
+	return missing
 }
 
 func (a *Access) update(revoked, granted []string, listed func(string) bool) error {
@@ -104,7 +110,7 @@ func (a *Access) update(revoked, granted []string, listed func(string) bool) err
 	}
 	var err error
 	if changed {
-		err = writePrivateJSON(a.path, slices.Sorted(maps.Keys(a.revoked)))
+		err = writePrivateJSON(a.path, append([]string{}, slices.Sorted(maps.Keys(a.revoked))...))
 	}
 	watchers := slices.Clone(a.watchers)
 	a.mu.Unlock()
