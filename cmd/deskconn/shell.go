@@ -75,6 +75,11 @@ func runShell(cfgDirectory, machine string, command []string, mode string, forwa
 	if err != nil {
 		return err
 	}
+	// This machine itself: a shell or command runs here, as typed here, without connecting to
+	// it. Its persistent sessions, or a --mode asked for, still go through the connection.
+	if mode == "" && !flags.any() && deskconn.ThisMachine(cfgDirectory, realm) {
+		return runHere(command)
+	}
 	mode = deskconn.DefaultMode(cfgDirectory, realm, mode)
 	switch {
 	case *flags.list:

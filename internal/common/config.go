@@ -149,12 +149,16 @@ func ServedRealm(realm string) string {
 
 var ErrKeyExpired = errors.New("authentication key expired, please login again")
 
+// CredentialsFile, in the config directory, holds this machine's identity on the account:
+// its realm and key, once it's attached.
+const CredentialsFile = "credentials.json"
+
 func CredentialsFilePath() (string, error) {
 	cfgDirectory, err := CfgDirectory()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(cfgDirectory, "credentials.json"), nil
+	return filepath.Join(cfgDirectory, CredentialsFile), nil
 }
 
 // CfgDirectory returns ~/.deskconn, creating it if needed. It holds the machine's keys and the
