@@ -82,6 +82,9 @@ func TestRevokedUserLosesTerminalSessions(t *testing.T) {
 	case <-time.After(terminalWait):
 		t.Fatal("the attached session doesn't end")
 	}
+	s.mu.Lock()
+	require.Equal(t, common.TerminalErrDenied, s.exitCode, "the attachment is told why it ended")
+	s.mu.Unlock()
 	require.Eventually(t, func() bool { return sessionsOnDisk(t, cfg) == 1 }, terminalWait, 50*time.Millisecond,
 		"both of their sessions end")
 
@@ -173,4 +176,21 @@ func TestRemovedStandaloneUserLosesTerminalSessions(t *testing.T) {
 	require.Equal(t, 1, sessionsOnDisk(t, cfg))
 	requireDenied(t, d, "bob", createTerminal())
 	require.Len(t, listTerminals(t, d, "admin"), 1)
+}
+
+// An attached CLI whose user's access is revoked stops, telling so, rather than reconnecting
+// to a machine that won't have it.
+func TestCLIStopsWhenAccessRevoked(t *testing.T) {
+	d, cfg := terminalDaemon(t)
+	access := followedAccess(t, d, cfg)
+	c := runCLITerminal(t, d, common.TerminalControlMsg{Op: common.TerminalOpCreate})
+	c.pid(t, "shell")
+	c.mu.Lock()
+	c.offline = true // reconnecting would wait for the machine
+	c.mu.Unlock()
+
+	require.NoError(t, access.Revoke(terminalOwner))
+	c.wait(t)
+	require.True(t, deskconn.IsTerminalError(c.err, common.TerminalErrDenied), "ended with %v", c.err)
+	require.NotContains(t, c.output.String(), "reconnecting")
 }

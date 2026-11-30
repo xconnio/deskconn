@@ -145,6 +145,8 @@ func (a *TerminalAttachment) Run(ctx context.Context, req common.TerminalControl
 			return TerminalDisplaced, session, 0, nil
 		case IsTerminalError(err, common.TerminalErrNotFound):
 			return 0, session, 0, fmt.Errorf("session %s has ended", session)
+		case IsTerminalError(err, common.TerminalErrDenied):
+			return 0, session, 0, err
 		case err != nil:
 			return 0, session, 0, fmt.Errorf("could not reconnect to session %s, which may still be running: %w",
 				session, err)
@@ -218,6 +220,9 @@ func (a *TerminalAttachment) attached(ts *TerminalStream, reply common.TerminalC
 		}
 		switch msg.Op {
 		case common.TerminalOpExit:
+			if msg.Code == common.TerminalErrDenied {
+				return seen, 0, 0, &TerminalError{Code: msg.Code, Message: "the session was ended: access revoked"}
+			}
 			if msg.ExitCode != nil {
 				exitCode = *msg.ExitCode
 			}

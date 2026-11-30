@@ -24,6 +24,10 @@ const (
 // procedureKillByAuthID is the WAMP meta procedure that ends every session of an authid.
 const procedureKillByAuthID = "wamp.session.kill_by_authid"
 
+// revokedSessionsGrace is how long what follows a revocation, such as ending a user's
+// terminals, has to tell them why before their sessions end.
+const revokedSessionsGrace = 500 * time.Millisecond
+
 const (
 	ProcedureWebRTCOffer     = "com.deskconn.webrtc.offer"
 	TopicAnswererOnCandidate = "com.deskconn.webrtc.answerer.on_candidate"
@@ -149,6 +153,15 @@ func runAttached(
 	// the device router, and the sessions each caller gets on the app layer, which carry their
 	// shells and streams, routed ones too.
 	endSessions := func(ctx context.Context, authIDs []string) {
+		if len(authIDs) == 0 {
+			return
+		}
+		// Their terminals end first, telling them why, over the sessions about to end.
+		app.Access.Settled()
+		select {
+		case <-ctx.Done():
+		case <-time.After(revokedSessionsGrace):
+		}
 		for _, authID := range authIDs {
 			for _, session := range []*api.Session{local, app.Session} {
 				if killed := session.Call(procedureKillByAuthID).Arg(authID).ExecuteContext(ctx); killed.Err != nil {

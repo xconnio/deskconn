@@ -76,6 +76,7 @@ func (d *Deskconn) handleTerminalStream(stream net.Conn, caller string) {
 		_ = ts.refuse(common.TerminalErrDenied, "your access to this machine was revoked")
 		return
 	}
+	stillAllowed := d.terminalAccess.allowed
 	switch req.Op {
 	case common.TerminalOpList:
 		sessions, err := d.terminals.List(ctx, owner)
@@ -107,7 +108,7 @@ func (d *Deskconn) handleTerminalStream(stream net.Conn, caller string) {
 			_ = ts.refuseErr(err)
 			return
 		}
-		ts.relay(id, attachment)
+		ts.relay(id, attachment, func() bool { return stillAllowed != nil && !stillAllowed(caller) })
 	default:
 		_ = ts.refuse(common.TerminalErrInvalid, "unknown terminal request "+string(req.Op))
 	}
@@ -213,8 +214,9 @@ func (ts *terminalStream) refuseErr(err error) error {
 }
 
 // relay connects the client's stream to the session's attachment until either ends. The
-// client's stream ending, however, only detaches: the session runs on.
-func (ts *terminalStream) relay(id string, attachment *terminal.Attachment) {
+// client's stream ending, however, only detaches: the session runs on. A session that ends
+// once revoked reports is reported as ended for the client's access being revoked.
+func (ts *terminalStream) relay(id string, attachment *terminal.Attachment, revoked func() bool) {
 	defer attachment.Close()
 	if err := ts.sendControl(common.TerminalControlMsg{Session: id, Token: attachment.Token(),
 		Offset: attachment.Offset, Snapshot: attachment.Snapshot, HistoryGap: attachment.HistoryGap}); err != nil {
@@ -233,7 +235,11 @@ func (ts *terminalStream) relay(id string, attachment *terminal.Attachment) {
 			}
 			switch {
 			case event.Exit != nil:
-				_ = ts.sendControl(common.TerminalControlMsg{Op: common.TerminalOpExit, ExitCode: event.Exit})
+				exit := common.TerminalControlMsg{Op: common.TerminalOpExit, ExitCode: event.Exit}
+				if revoked() {
+					exit.Code = common.TerminalErrDenied
+				}
+				_ = ts.sendControl(exit)
 				return
 			case event.Displaced:
 				_ = ts.sendControl(common.TerminalControlMsg{Op: common.TerminalOpDisplaced})

@@ -39,7 +39,8 @@ const (
 	// TerminalOpDetach ends the attachment, leaving the session running.
 	TerminalOpDetach terminalOp = "detach"
 	// TerminalOpExit is the machine's last message to an attachment once the shell exited,
-	// with ExitCode. The session is gone.
+	// with ExitCode. The session is gone. Code TerminalErrDenied tells it was ended as the
+	// user's access to the machine was revoked.
 	TerminalOpExit terminalOp = "exit"
 	// TerminalOpDisplaced is the machine's last message to an attachment another one took
 	// over. The session runs on.

@@ -21,6 +21,7 @@ type Access struct {
 	path     string
 	revoked  map[string]bool
 	watchers []func(listed func(authID string) bool)
+	running  sync.WaitGroup // watchers called and not done
 }
 
 // OpenAccess opens the access kept in path, a missing file being no revocations.
@@ -116,8 +117,16 @@ func (a *Access) update(revoked, granted []string, listed func(string) bool) err
 	a.mu.Unlock()
 	if len(revoked) > 0 || listed != nil {
 		for _, fn := range watchers {
-			go fn(listed)
+			a.running.Go(func() { fn(listed) })
 		}
 	}
 	return err
+}
+
+// Settled returns once what OnChange's functions were called for so far is done, and what
+// they changed in turn.
+func (a *Access) Settled() {
+	if a != nil {
+		a.running.Wait()
+	}
 }

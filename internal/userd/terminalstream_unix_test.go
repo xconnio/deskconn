@@ -83,6 +83,7 @@ type terminalScreen struct {
 	mu        sync.Mutex
 	output    strings.Builder
 	exit      *int
+	exitCode  string // why it exited, if the machine told
 	displaced bool
 	ended     chan struct{}
 }
@@ -102,7 +103,7 @@ func watchTerminal(ts *deskconn.TerminalStream) *terminalScreen {
 			}
 			switch msg.Op {
 			case common.TerminalOpExit:
-				s.exit = msg.ExitCode
+				s.exit, s.exitCode = msg.ExitCode, msg.Code
 			case common.TerminalOpDisplaced:
 				s.displaced = true
 			}

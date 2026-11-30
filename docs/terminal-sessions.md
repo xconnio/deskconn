@@ -78,7 +78,9 @@ resizes or a detach it sent are ignored.
 
 A user whose access to the machine is revoked loses their sessions: attached and detached ones end,
 with their processes, as `--terminate` ends one, and their terminal requests are refused (`denied`)
-from then on, over connections opened before the revocation too. Other users' sessions are untouched.
+from then on, over connections opened before the revocation too. An attachment is told why: its
+`exit` carries code `denied`, and the CLI stops with "your access to <machine> was revoked" instead of
+reconnecting. The machine ends the user's connections only after that. Other users' sessions are untouched.
 Changing a user's role, signing out of a device or a login key expiring isn't a revocation.
 
 - **In user mode**, the account service publishes `com.deskconn.desktop.<machine>.access.revoke` with

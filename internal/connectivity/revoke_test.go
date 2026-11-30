@@ -186,8 +186,25 @@ func TestRevokedUserIsCutOff(t *testing.T) {
 	require.Eventually(t, func() bool { return bobDirect.Path() == api.PathDirect }, 10*time.Second, 10*time.Millisecond)
 	bobDirectStream := holdStream(ctx, t, bobDirect)
 
+	// What follows a revocation, as ending Bob's terminals does, tells him why over his
+	// sessions before they end.
+	followed := make(chan error, 1)
+	access.OnChange(func(func(string) bool) {
+		time.Sleep(time.Second) // longer than the grace after it
+		_, err := bobRoutedStream.Write([]byte("ping"))
+		if err == nil {
+			_, err = io.ReadFull(bobRoutedStream, make([]byte, 4))
+		}
+		followed <- err
+	})
 	require.NoError(t, service.Publish("revoke.machine").Args(revokedUser, revokedOwned).Acknowledge(true).
 		ExecuteContext(ctx).Err)
+	select {
+	case err := <-followed:
+		require.NoError(t, err, "Bob's sessions outlast what follows the revocation")
+	case <-time.After(5 * time.Second):
+		t.Fatal("what follows the revocation isn't called")
+	}
 
 	requireEnds(t, bobRoutedStream, "Bob's stream through the Hub")
 	requireEnds(t, bobDirectStream, "Bob's direct stream")
