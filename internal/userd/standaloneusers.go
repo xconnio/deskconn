@@ -218,6 +218,16 @@ func (u *StandaloneUsers) stored(username string) (*storedUser, error) {
 	return user, err
 }
 
+// Has reports whether username is a user. Failing to tell, it reports so: a user is never
+// taken for removed on an error.
+func (u *StandaloneUsers) Has(username string) bool {
+	if _, ok := u.configUsers[username]; ok {
+		return true
+	}
+	user, err := u.stored(username)
+	return err != nil || user != nil
+}
+
 // List lists the users, the config file's first, then the database's by name.
 func (u *StandaloneUsers) List() ([]StandaloneUserInfo, error) {
 	users := make([]StandaloneUserInfo, 0, len(u.config))
@@ -461,5 +471,6 @@ func (d *Deskconn) handleStandaloneUsersRemove(_ context.Context, inv *xconn.Inv
 		return xconn.NewResultError(common.ErrInvalidArgument, err.Error())
 	}
 	log.Printf("standalone: %s removed %s", inv.CallerAuthID(), username)
+	common.SafeGo(func() { d.standaloneUserRemoved(username) }) //nolint:contextcheck // outlives the request
 	return xconn.NewResult()
 }

@@ -103,25 +103,41 @@ func (a *Authenticator) persistLocked() error {
 	return writePrivateJSON(a.path, principals)
 }
 
-func (a *Authenticator) addKey(event *api.Event) error {
+// authIDs are the identities with an entry.
+func (a *Authenticator) authIDs() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Collect(maps.Keys(a.principals))
+}
+
+// removePrincipal removes authID and all its keys.
+func (a *Authenticator) removePrincipal(authID string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.principals, authID)
+	return a.persistLocked()
+}
+
+// addKey adds the key event names, and returns whose it is.
+func (a *Authenticator) addKey(event *api.Event) (string, error) {
 	id, err := event.ArgString(0)
 	if err != nil {
-		return err
+		return "", err
 	}
 	key, err := event.ArgString(1)
 	if err != nil {
-		return err
+		return "", err
 	}
 	role, err := event.ArgString(2)
 	if err != nil {
-		return err
+		return "", err
 	}
 	// Login keys come with their expiry; other keys, and keys from older account services, don't.
 	var expiresAt int64
 	expires := event.ArgsLen() > 3
 	if expires {
 		if expiresAt, err = event.ArgInt64(3); err != nil {
-			return err
+			return "", err
 		}
 	}
 	a.mu.Lock()
@@ -145,7 +161,7 @@ func (a *Authenticator) addKey(event *api.Event) error {
 		principal.KeyExpiresAt[key] = max(previous, expiresAt)
 	}
 	a.principals[id] = principal
-	return a.persistLocked()
+	return id, a.persistLocked()
 }
 
 func (a *Authenticator) removeKeys(event *api.Event) error {

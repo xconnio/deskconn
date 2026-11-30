@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -318,6 +319,35 @@ func (m *Manager) Terminate(ctx context.Context, owner, id string) error {
 	}
 	_ = conn.Close()
 	return nil
+}
+
+// TerminateOwners ends the sessions of every owner revoked reports, attached or detached, and
+// their processes, as Terminate does. It returns the sessions it ended.
+func (m *Manager) TerminateOwners(ctx context.Context, revoked func(owner string) bool) int {
+	ids, err := recordIDs(m.dir)
+	if err != nil {
+		return 0
+	}
+	var wg sync.WaitGroup
+	var ended atomic.Int32
+	for _, id := range ids {
+		rec, err := readRecord(m.dir, id)
+		if err != nil || !revoked(rec.Owner) {
+			continue
+		}
+		wg.Go(func() {
+			err := m.Terminate(ctx, rec.Owner, rec.ID)
+			switch {
+			case err == nil:
+				ended.Add(1)
+			case errors.Is(err, ErrNotFound):
+			default:
+				log.Warnf("terminal: ending session %s of revoked %s: %v", rec.ID, rec.Owner, err)
+			}
+		})
+	}
+	wg.Wait()
+	return int(ended.Load())
 }
 
 // AttachOptions is how to attach to a session.

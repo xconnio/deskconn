@@ -28,21 +28,23 @@ const (
 	procedureDesktopKeyList      = "com.deskconn.desktop.access.key.list"
 	topicDesktopKeyAddedFormat   = "com.deskconn.desktop.%s.key.add"
 	topicDesktopKeyRemovedFormat = "com.deskconn.desktop.%s.key.remove"
+	topicDesktopAccessRevokedFmt = "com.deskconn.desktop.%s.access.revoke"
 	topicDesktopDetachFormat     = "com.deskconn.desktop.%s.detach"
 )
 
 func accountServiceCloud() *deskconn.Cloud {
 	return &deskconn.Cloud{
-		Login:                 accountServiceLogin,
-		Name:                  accountServiceName,
-		Logout:                accountServiceLogout,
-		Machines:              accountServiceMachines,
-		Attach:                accountServiceAttach,
-		Detach:                accountServiceDetach,
-		ProcedureListKeys:     procedureDesktopKeyList,
-		TopicKeyAddedFormat:   topicDesktopKeyAddedFormat,
-		TopicKeyRemovedFormat: topicDesktopKeyRemovedFormat,
-		TopicDetachFormat:     topicDesktopDetachFormat,
+		Login:                    accountServiceLogin,
+		Name:                     accountServiceName,
+		Logout:                   accountServiceLogout,
+		Machines:                 accountServiceMachines,
+		Attach:                   accountServiceAttach,
+		Detach:                   accountServiceDetach,
+		ProcedureListKeys:        procedureDesktopKeyList,
+		TopicKeyAddedFormat:      topicDesktopKeyAddedFormat,
+		TopicKeyRemovedFormat:    topicDesktopKeyRemovedFormat,
+		TopicAccessRevokedFormat: topicDesktopAccessRevokedFmt,
+		TopicDetachFormat:        topicDesktopDetachFormat,
 	}
 }
 

@@ -16,7 +16,10 @@ import (
 	"github.com/xconnio/xconn/bindings/go/protocol"
 )
 
-const cloudEventDetach = "detach"
+const (
+	cloudEventDetach = "detach"
+	cloudEventRevoke = "revoke"
+)
 
 const (
 	ProcedureWebRTCOffer     = "com.deskconn.webrtc.offer"
@@ -34,13 +37,16 @@ type CloudConfig struct {
 	ProcedureListKeys     string
 	TopicKeyAddedFormat   string
 	TopicKeyRemovedFormat string
-	TopicDetachFormat     string
-	CredentialsFile       string
-	PrincipalsFile        string
-	ICEServers            []api.WebRTCICEServer
-	MachineID             string
-	RetryInterval         time.Duration
-	OnError               func(error)
+	// TopicAccessRevokedFormat, which takes the machine ID, is published with a user's authid
+	// when the user's access to the machine is revoked.
+	TopicAccessRevokedFormat string
+	TopicDetachFormat        string
+	CredentialsFile          string
+	PrincipalsFile           string
+	ICEServers               []api.WebRTCICEServer
+	MachineID                string
+	RetryInterval            time.Duration
+	OnError                  func(error)
 }
 
 type cloudEvent struct {
@@ -240,6 +246,7 @@ func cloudCycle(
 	for _, item := range []struct{ kind, topic string }{
 		{"add", config.TopicKeyAddedFormat},
 		{"remove", config.TopicKeyRemovedFormat},
+		{cloudEventRevoke, config.TopicAccessRevokedFormat},
 		{cloudEventDetach, config.TopicDetachFormat},
 	} {
 		if item.topic == "" {
@@ -261,6 +268,11 @@ func cloudCycle(
 				cancel()
 			}
 		}).ExecuteContext(initialization)
+		if subscription.Err != nil && item.kind == cloudEventRevoke {
+			// A Hub that doesn't allow it yet: revocations then apply on reconnecting.
+			log.Printf("follow access revocations: %v", subscription.Err)
+			continue
+		}
 		if subscription.Err != nil {
 			return false, subscription.Err
 		}
@@ -275,16 +287,26 @@ func cloudCycle(
 		return false, err
 	}
 	principals := make([]*CryptosignPrincipal, len(values))
+	listed := make(map[string]bool, len(values))
 	for index, value := range values {
 		var principal CryptosignPrincipal
 		if err = value.Decode(&principal); err != nil {
 			return false, err
 		}
 		principals[index] = &principal
+		listed[principal.AuthID] = true
 	}
+	previous := policy.authIDs()
 	policy.SetPrincipals(principals)
 	if err = WritePrincipalsToFile(config.PrincipalsFile, principals); err != nil {
 		return false, err
+	}
+	// Older account services list only the users with keys: a user missing from that list may
+	// still have access.
+	if result.KwargBoolOr("access_complete", false) {
+		if err = app.Access.Listed(listed, previous); err != nil {
+			return false, err
+		}
 	}
 	routeContext := fmt.Sprintf("hub=%s realm=%s procedures=%q prefixes=%q",
 		config.Address, credentials.Realm, app.Procedures, app.Prefixes)
@@ -338,15 +360,33 @@ func cloudCycle(
 			case cloudEventDetach:
 				return true, nil
 			case "add":
-				err = policy.addKey(update.event)
+				var authID string
+				if authID, err = policy.addKey(update.event); err == nil {
+					err = app.Access.Granted(authID)
+				}
 			case "remove":
 				err = policy.removeKeys(update.event)
+			case cloudEventRevoke:
+				err = revokeAccess(policy, app.Access, update.event)
 			}
 			if err != nil {
 				return false, err
 			}
 		}
 	}
+}
+
+// revokeAccess applies the revocation of a user's access: its keys no longer let it in, and
+// access records it.
+func revokeAccess(policy *Authenticator, access *Access, event *api.Event) error {
+	authID, err := event.ArgString(0)
+	if err != nil {
+		return err
+	}
+	if err = policy.removePrincipal(authID); err != nil {
+		return err
+	}
+	return access.Revoke(authID)
 }
 
 type cloudDisconnected struct{ message string }

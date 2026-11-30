@@ -17,6 +17,8 @@ type App struct {
 	Procedures      []string
 	Prefixes        []string
 	DatagramChannel func(string, *api.WebRTCDataChannel)
+	// Access, if set, follows revocations of users' access (see CloudConfig.TopicAccessRevokedFormat).
+	Access *Access
 }
 
 type appAuthorizer struct{}

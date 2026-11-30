@@ -34,12 +34,15 @@ type Deskconn struct {
 	settings             *settings
 	// standaloneUsers are who may connect in standalone mode, or nil in user mode.
 	standaloneUsers *StandaloneUsers
+	// terminalAccess is who may use persistent terminals (see terminalaccess.go).
+	terminalAccess terminalAccess
 }
 
 // ServeStandaloneUsers has Register serve the procedures that list, add and remove users,
-// for standalone mode.
+// for standalone mode. A user removed loses their persistent terminal sessions.
 func (d *Deskconn) ServeStandaloneUsers(users *StandaloneUsers) {
 	d.standaloneUsers = users
+	d.followTerminalAccess(users.Has)
 }
 
 // NewDeskconn returns the machine's APIs.

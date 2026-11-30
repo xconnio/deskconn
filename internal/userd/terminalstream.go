@@ -69,6 +69,13 @@ func (d *Deskconn) handleTerminalStream(stream net.Conn, caller string) {
 	ctx, cancel := context.WithTimeout(context.Background(), terminalRequestTimeout)
 	defer cancel()
 	owner := d.terminalOwner(caller)
+	// Access revoked meanwhile ends what's made here once this is done (see terminalAccess).
+	release, allowed := d.terminalAccess.begin(caller)
+	defer release()
+	if !allowed {
+		_ = ts.refuse(common.TerminalErrDenied, "your access to this machine was revoked")
+		return
+	}
 	switch req.Op {
 	case common.TerminalOpList:
 		sessions, err := d.terminals.List(ctx, owner)
@@ -94,6 +101,8 @@ func (d *Deskconn) handleTerminalStream(stream net.Conn, caller string) {
 			return
 		}
 		id, attachment, err := d.openTerminal(ctx, owner, caller, req)
+		// An attachment lasts: it's ended along with its session if access is revoked.
+		release()
 		if err != nil {
 			_ = ts.refuseErr(err)
 			return

@@ -119,8 +119,15 @@ func runUserd(flags userdFlags, standalone bool) {
 
 	deskconnApis := userd.NewDeskconn(isDesktop, cfgDirectory)
 	deskconnApis.SetTerminalHistoryLimits(int(*flags.terminalHistory), int(*flags.terminalHistoryTotal))
+	var access *xconnd.Access
 	if standaloneUsers != nil {
 		deskconnApis.ServeStandaloneUsers(standaloneUsers)
+	} else {
+		// Who lost access to this machine, as the cloud said: their terminal sessions end.
+		if access, err = xconnd.OpenAccess(filepath.Join(cfgDirectory, "revoked-access.json")); err != nil {
+			log.Fatal(err)
+		}
+		deskconnApis.FollowAccess(access)
 	}
 	defer deskconnApis.CloseVPNTunnel()
 
@@ -155,6 +162,7 @@ func runUserd(flags userdFlags, standalone bool) {
 		},
 		Prefixes:        append([]string{common.ProcedurePrefix, common.ProcedureAdminPrefix}, common.AppPrefixes()...),
 		DatagramChannel: deskconnApis.HandleDatagramChannel,
+		Access:          access,
 	}
 	xconnDone := make(chan struct{})
 	common.SafeGo(func() {

@@ -4,7 +4,7 @@ A persistent terminal session keeps its shell, and everything running in it, thr
 disconnecting, the network dropping, and the DeskConn daemon restarting, updating or crashing. A
 client detaches and attaches again later, from the same or another client of the same user.
 
-`desk shell MACHINE` opens one. Access revocation is yet to build on it.
+`desk shell MACHINE` opens one.
 
 ## Using it
 
@@ -71,7 +71,32 @@ is reported the same way, as not found, so an ID alone tells nothing.
 
 One attachment controls a session at a time. Attaching to a session that's attached elsewhere needs
 an explicit takeover, or the attachment token of the attachment being replaced (a client reconnecting
-after its connection dropped). The displaced attachment is told and its later input is ignored.
+after its connection dropped). The displaced attachment is told and its connection closed; input,
+resizes or a detach it sent are ignored.
+
+### Revoking access
+
+A user whose access to the machine is revoked loses their sessions: attached and detached ones end,
+with their processes, as `--terminate` ends one, and their terminal requests are refused (`denied`)
+from then on, over connections opened before the revocation too. Other users' sessions are untouched.
+Changing a user's role, signing out of a device or a login key expiring isn't a revocation.
+
+- **In user mode**, the account service publishes `com.deskconn.desktop.<machine>.access.revoke` with
+  the user's authid when the machine's owner removes them. A connected machine applies it at once: it
+  also drops the user's keys, so they can't connect directly either.
+- **A machine that isn't connected** can't be told. It applies the revocation when it reconnects, from
+  the account service's list of who has access (`access_complete`), which names every user with access,
+  with keys or without: a user who had access and isn't on it lost it. Until then nothing is enforced
+  for that revocation; the Hub already refuses the user new connections to the machine.
+- **Revocations are kept** in `~/.deskconn/revoked-access.json`, so a restarted daemon refuses the user
+  and ends whatever sessions a revocation left behind, before and as it serves requests. A user given
+  access again (a key of theirs added, or listed again) is let back in, to new sessions.
+- **In standalone mode**, removing a user (the admin procedure `com.deskconn.admin.users.remove`) ends
+  their sessions; a user taken out of the config file loses them when the daemon restarts with it.
+- A request that passed the check as access is revoked finishes first, and what it made is then ended
+  with the rest.
+- An account service that doesn't send `access_complete` lists only users with keys, so a user missing
+  from its list may still have access: the daemon then applies only the revocations it's told of.
 
 ### Terminating
 

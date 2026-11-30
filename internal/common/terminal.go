@@ -61,6 +61,8 @@ const (
 	// TerminalErrLimit is a new session refused, as the machine's sessions have all the
 	// output history it allows them.
 	TerminalErrLimit = "limit"
+	// TerminalErrDenied is the caller's access to the machine having been revoked.
+	TerminalErrDenied = "denied"
 	// TerminalErrFailed is any other failure, such as the shell not starting.
 	TerminalErrFailed = "failed"
 )

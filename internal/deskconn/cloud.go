@@ -46,7 +46,10 @@ type Cloud struct {
 	ProcedureListKeys     string
 	TopicKeyAddedFormat   string
 	TopicKeyRemovedFormat string
-	TopicDetachFormat     string
+	// TopicAccessRevokedFormat, also taking the machine ID, is published when a user's access
+	// to the machine is revoked.
+	TopicAccessRevokedFormat string
+	TopicDetachFormat        string
 }
 
 var cloud *Cloud //nolint:gochecknoglobals // set once at startup, see SetCloud
@@ -72,15 +75,16 @@ func DaemonCloudConfig(cfgDirectory string) (*xconnd.CloudConfig, error) {
 		return nil, err
 	}
 	return &xconnd.CloudConfig{
-		Address:               common.CloudQUICAddress(),
-		TLSConfig:             common.CloudQUICTLSConfig(),
-		Realm:                 common.CloudRealm,
-		ProcedureListKeys:     c.ProcedureListKeys,
-		TopicKeyAddedFormat:   c.TopicKeyAddedFormat,
-		TopicKeyRemovedFormat: c.TopicKeyRemovedFormat,
-		TopicDetachFormat:     c.TopicDetachFormat,
-		CredentialsFile:       credentialsFile,
-		PrincipalsFile:        filepath.Join(cfgDirectory, "principals.json"),
-		ICEServers:            xconnd.ICEServers(),
+		Address:                  common.CloudQUICAddress(),
+		TLSConfig:                common.CloudQUICTLSConfig(),
+		Realm:                    common.CloudRealm,
+		ProcedureListKeys:        c.ProcedureListKeys,
+		TopicKeyAddedFormat:      c.TopicKeyAddedFormat,
+		TopicKeyRemovedFormat:    c.TopicKeyRemovedFormat,
+		TopicAccessRevokedFormat: c.TopicAccessRevokedFormat,
+		TopicDetachFormat:        c.TopicDetachFormat,
+		CredentialsFile:          credentialsFile,
+		PrincipalsFile:           filepath.Join(cfgDirectory, "principals.json"),
+		ICEServers:               xconnd.ICEServers(),
 	}, nil
 }

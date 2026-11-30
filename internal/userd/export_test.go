@@ -210,3 +210,6 @@ func (d *Deskconn) ServeTerminalStream(stream net.Conn, caller string) {
 func (c *ClientSessions) DirectPath(ctx context.Context, realm, cfgDirectory string) (bool, error) {
 	return c.directPath(ctx, realm, cfgDirectory)
 }
+
+// StandaloneUserRemoved is what removing a standalone user does to its terminal sessions.
+func (d *Deskconn) StandaloneUserRemoved(username string) { d.standaloneUserRemoved(username) }

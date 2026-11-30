@@ -46,6 +46,9 @@ realms:
           - uri: 'com.deskconn.desktop.*.key.remove'
             match: wildcard
             allow_publish: true
+          - uri: 'com.deskconn.desktop.*.access.revoke'
+            match: wildcard
+            allow_publish: true
           - uri: 'com.deskconn.desktop.*.detach'
             match: wildcard
             allow_publish: true
@@ -278,6 +281,9 @@ realm_source:
           match: exact
           allow_subscribe: true
         - uri: 'com.deskconn.desktop.{authid}.key.remove'
+          match: exact
+          allow_subscribe: true
+        - uri: 'com.deskconn.desktop.{authid}.access.revoke'
           match: exact
           allow_subscribe: true
         - uri: 'com.deskconn.desktop.{authid}.detach'

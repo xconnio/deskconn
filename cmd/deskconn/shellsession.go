@@ -90,6 +90,8 @@ func sessionError(err error, machine, session string) error {
 			machine, machine, err)
 	case common.TerminalErrDisabled:
 		return fmt.Errorf("the terminal is disabled on %s", machine)
+	case common.TerminalErrDenied:
+		return fmt.Errorf("your access to %s was revoked", machine)
 	}
 	return err
 }

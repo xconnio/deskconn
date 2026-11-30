@@ -223,6 +223,15 @@ func TestTakeover(t *testing.T) {
 	_ = again.Write([]byte("echo stale-input\n"))
 	require.Equal(t, pid, shellPID(t, taker, takerScreen, "taker"))
 	require.NotContains(t, takerScreen.text(), "stale-input")
+	// Nor do its resizes, or its detaching, which would detach the taker.
+	_ = again.Resize(40, 10)
+	_ = again.Detach()
+	require.NoError(t, taker.Write([]byte("stty size\n")))
+	takerScreen.waitFor(t, `\n24 80\r\n`)
+	sessions, err := m.List(ctx, owner)
+	require.NoError(t, err)
+	require.True(t, sessions[0].Attached, "the taker is still attached")
+	require.Equal(t, pid, shellPID(t, taker, takerScreen, "still"))
 	require.NoError(t, taker.Close())
 }
 
