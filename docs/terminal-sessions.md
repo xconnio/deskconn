@@ -32,6 +32,10 @@ desk shell office --terminate ID               # end one and its processes
 - `desk shell MACHINE COMMAND` is unchanged: the command runs without a session, and ends with its
   connection. So does `desk shell MACHINE` with input that isn't a terminal (a pipe, a file), and, with
   a warning, on a machine without persistent sessions (an older DeskConn).
+- **On the machine itself**, `desk shell MACHINE` and `desk shell MACHINE COMMAND` run right there, as if
+  typed there, without connecting to it: the CLI turns into your shell (`$SHELL`; PowerShell on
+  Windows) or the command, in the current directory, with no session to resume. `--list`, `--resume`,
+  `--terminate` and an explicit `--mode` still go through the connection, to its persistent sessions.
 
 ## How it works
 

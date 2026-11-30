@@ -14,6 +14,11 @@ import (
 	"github.com/xconnio/deskconn/internal/deskconn"
 )
 
+// any reports whether a session flag is set.
+func (f sessionFlags) any() bool {
+	return *f.list || *f.resume != "" || *f.takeover || *f.terminate != ""
+}
+
 // check rejects session flags that don't go together, or with a command or -A.
 func (f sessionFlags) check(command []string, forwardAgent bool) error {
 	controls := 0
