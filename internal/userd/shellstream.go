@@ -79,8 +79,12 @@ func (p *interactiveShellSession) beginShellSession(owner string, ctrl common.Sh
 	if command == "" {
 		command = defaultShell()
 	}
+	dir := ctrl.Dir
+	if dir == "" && ctrl.PrevShell != "" {
+		dir, _ = p.resolveStartDir(ctrl.PrevShell)
+	}
 	shellID = newShellStreamID()
-	newPt, startReader, err := p.startPtySession(transport, shellID, p.agentSockForAuthID(owner), ctrl.Dir,
+	newPt, startReader, err := p.startPtySession(transport, shellID, p.agentSockForAuthID(owner), dir,
 		command, ctrl.Cols, ctrl.Rows, interactive, ctrl.Args...)
 	if err != nil {
 		return "", "", nil, nil, err
