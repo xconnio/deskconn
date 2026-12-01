@@ -29,6 +29,7 @@ const (
 	topicDesktopKeyAddedFormat   = "com.deskconn.desktop.%s.key.add"
 	topicDesktopKeyRemovedFormat = "com.deskconn.desktop.%s.key.remove"
 	topicDesktopAccessRevokedFmt = "com.deskconn.desktop.%s.access.revoke"
+	topicDesktopAccessRoleFmt    = "com.deskconn.desktop.%s.access.role"
 	topicDesktopDetachFormat     = "com.deskconn.desktop.%s.detach"
 )
 
@@ -44,6 +45,7 @@ func accountServiceCloud() *deskconn.Cloud {
 		TopicKeyAddedFormat:      topicDesktopKeyAddedFormat,
 		TopicKeyRemovedFormat:    topicDesktopKeyRemovedFormat,
 		TopicAccessRevokedFormat: topicDesktopAccessRevokedFmt,
+		TopicAccessRoleFormat:    topicDesktopAccessRoleFmt,
 		TopicDetachFormat:        topicDesktopDetachFormat,
 	}
 }

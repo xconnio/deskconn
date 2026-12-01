@@ -32,6 +32,8 @@ const (
 	procedureKeys = "keys"
 	appPrefix     = "com.deskconn."
 	roleMember    = "member"
+	// unreachableSTUN keeps direct connections to host candidates.
+	unreachableSTUN = "stun:127.0.0.1:9"
 )
 
 type cloudPolicy struct{}
@@ -122,7 +124,7 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 		RootCertificates: [][]byte{listener.Certificate}, Realm: cloudRealm, MachineID: machineID,
 		CredentialsFile: credentialsPath, PrincipalsFile: principalsPath,
 		ProcedureListKeys: procedureKeys, TopicKeyAddedFormat: "add.%s", TopicKeyRemovedFormat: "remove.%s",
-		ICEServers:        []api.WebRTCICEServer{{URLs: []string{"stun:127.0.0.1:9"}}},
+		ICEServers:        []api.WebRTCICEServer{{URLs: []string{unreachableSTUN}}},
 		TopicDetachFormat: "detach.%s", RetryInterval: 10 * time.Millisecond,
 	}
 	go func() {

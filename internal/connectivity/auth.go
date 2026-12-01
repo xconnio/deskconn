@@ -110,6 +110,34 @@ func (a *Authenticator) authIDs() []string {
 	return slices.Collect(maps.Keys(a.principals))
 }
 
+// role returns authID's role, if it has an entry.
+func (a *Authenticator) role(authID string) (string, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	principal, exists := a.principals[authID]
+	return principal.AuthRole, exists
+}
+
+// setRole gives role to those of authIDs with an entry, and returns whose role it changed.
+func (a *Authenticator) setRole(role string, authIDs []string) ([]string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var changed []string
+	for _, id := range authIDs {
+		principal, exists := a.principals[id]
+		if !exists || principal.AuthRole == role {
+			continue
+		}
+		principal.AuthRole = role
+		a.principals[id] = principal
+		changed = append(changed, id)
+	}
+	if len(changed) == 0 {
+		return nil, nil
+	}
+	return changed, a.persistLocked()
+}
+
 // removePrincipal removes authID and all its keys.
 func (a *Authenticator) removePrincipal(authID string) error {
 	a.mu.Lock()
