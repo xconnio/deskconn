@@ -19,6 +19,7 @@ const MetaTopicSessionLeave = "wamp.session.on_leave"
 type Deskconn struct {
 	shellSession         *interactiveShellSession
 	terminals            *terminal.Manager
+	shellIntegration     *shellIntegration
 	keys                 *keyManager
 	agentForwardSessions *agentForwardSessions
 	files                *FileBrowser
@@ -50,6 +51,7 @@ func NewDeskconn(desktopEnvironment bool, cfgDirectory string) *Deskconn {
 	d := &Deskconn{
 		shellSession:         newInteractiveShellSession(),
 		terminals:            newTerminalManager(cfgDirectory),
+		shellIntegration:     newShellIntegration(cfgDirectory),
 		keys:                 newKeyManager(),
 		agentForwardSessions: newAgentForwardSessions(),
 		files:                NewFileBrowser(),

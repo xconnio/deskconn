@@ -155,6 +155,12 @@ func (d *Deskconn) terminalCreateOptions(owner, caller string, req common.Termin
 		dir = filepath.Join(home, dir)
 	}
 	command, args, env := userCommand(defaultShell(), nil)
+	if withIntegration, envWithIntegration, err := d.shellIntegration.apply(command, args, env); err == nil {
+		args, env = withIntegration, envWithIntegration
+	} else {
+		// The shell works without it, only without setting its title.
+		log.Warnf("terminal: %v", err)
+	}
 	if agentSock := d.shellSession.agentSockForAuthID(caller); agentSock != "" {
 		if env == nil {
 			env = os.Environ()
