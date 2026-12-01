@@ -49,7 +49,10 @@ type Cloud struct {
 	// TopicAccessRevokedFormat, also taking the machine ID, is published when a user's access
 	// to the machine is revoked.
 	TopicAccessRevokedFormat string
-	TopicDetachFormat        string
+	// TopicAccessRoleFormat, also taking the machine ID, is published when a user's role on
+	// the machine changes.
+	TopicAccessRoleFormat string
+	TopicDetachFormat     string
 }
 
 var cloud *Cloud //nolint:gochecknoglobals // set once at startup, see SetCloud
@@ -82,6 +85,7 @@ func DaemonCloudConfig(cfgDirectory string) (*xconnd.CloudConfig, error) {
 		TopicKeyAddedFormat:      c.TopicKeyAddedFormat,
 		TopicKeyRemovedFormat:    c.TopicKeyRemovedFormat,
 		TopicAccessRevokedFormat: c.TopicAccessRevokedFormat,
+		TopicAccessRoleFormat:    c.TopicAccessRoleFormat,
 		TopicDetachFormat:        c.TopicDetachFormat,
 		CredentialsFile:          credentialsFile,
 		PrincipalsFile:           filepath.Join(cfgDirectory, "principals.json"),

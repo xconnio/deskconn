@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -19,7 +20,12 @@ import (
 const (
 	cloudEventDetach = "detach"
 	cloudEventRevoke = "revoke"
+	cloudEventRole   = "role"
 )
+
+// cloudUserRolePrefix starts the roles users have on the cloud: user:owner, user:admin and
+// user:member.
+const cloudUserRolePrefix = "user:"
 
 // procedureKillByAuthID is the WAMP meta procedure that ends every session of an authid.
 const procedureKillByAuthID = "wamp.session.kill_by_authid"
@@ -47,13 +53,16 @@ type CloudConfig struct {
 	// TopicAccessRevokedFormat, which takes the machine ID, is published with a user's authid
 	// when the user's access to the machine is revoked.
 	TopicAccessRevokedFormat string
-	TopicDetachFormat        string
-	CredentialsFile          string
-	PrincipalsFile           string
-	ICEServers               []api.WebRTCICEServer
-	MachineID                string
-	RetryInterval            time.Duration
-	OnError                  func(error)
+	// TopicAccessRoleFormat, which takes the machine ID, is published with a user's new role
+	// and authids when the user's role on the machine changes.
+	TopicAccessRoleFormat string
+	TopicDetachFormat     string
+	CredentialsFile       string
+	PrincipalsFile        string
+	ICEServers            []api.WebRTCICEServer
+	MachineID             string
+	RetryInterval         time.Duration
+	OnError               func(error)
 }
 
 type cloudEvent struct {
@@ -149,9 +158,9 @@ func runAttached(
 		return false, err
 	}
 	defer bridge.Close()
-	// Revoking a user's access also ends what they already have open: their direct sessions on
-	// the device router, and the sessions each caller gets on the app layer, which carry their
-	// shells and streams, routed ones too.
+	// Revoking a user's access, or changing their role, also ends what they already have open
+	// with it: their direct sessions on the device router, and the sessions each caller gets on
+	// the app layer, which carry their shells and streams, routed ones too.
 	endSessions := func(ctx context.Context, authIDs []string) {
 		if len(authIDs) == 0 {
 			return
@@ -165,7 +174,7 @@ func runAttached(
 		for _, authID := range authIDs {
 			for _, session := range []*api.Session{local, app.Session} {
 				if killed := session.Call(procedureKillByAuthID).Arg(authID).ExecuteContext(ctx); killed.Err != nil {
-					log.Printf("end the sessions of %s, whose access was revoked: %v", authID, killed.Err)
+					log.Printf("end the sessions of %s, whose access changed: %v", authID, killed.Err)
 				}
 			}
 		}
@@ -276,6 +285,7 @@ func cloudCycle(
 		{"add", config.TopicKeyAddedFormat},
 		{"remove", config.TopicKeyRemovedFormat},
 		{cloudEventRevoke, config.TopicAccessRevokedFormat},
+		{cloudEventRole, config.TopicAccessRoleFormat},
 		{cloudEventDetach, config.TopicDetachFormat},
 	} {
 		if item.topic == "" {
@@ -297,9 +307,9 @@ func cloudCycle(
 				cancel()
 			}
 		}).ExecuteContext(initialization)
-		if subscription.Err != nil && item.kind == cloudEventRevoke {
-			// A Hub that doesn't allow it yet: revocations then apply on reconnecting.
-			log.Printf("follow access revocations: %v", subscription.Err)
+		if subscription.Err != nil && (item.kind == cloudEventRevoke || item.kind == cloudEventRole) {
+			// A Hub that doesn't allow it yet: the changes then apply on reconnecting.
+			log.Printf("follow access changes (%s): %v", item.kind, subscription.Err)
 			continue
 		}
 		if subscription.Err != nil {
@@ -342,7 +352,7 @@ func cloudCycle(
 		config.Address, credentials.Realm, app.Procedures, app.Prefixes)
 	log.Printf("Registering Deskconn Hub routes: %s", routeContext)
 	registrationStart := time.Now()
-	bridge, err := NewBridge(ctx, device, app)
+	bridge, err := NewBridge(ctx, device, routedApp(app, policy))
 	registrationElapsed := time.Since(registrationStart).Round(time.Microsecond)
 	if err != nil {
 		return false, fmt.Errorf("register Deskconn Hub routes (%s) after %s: %w", routeContext, registrationElapsed, err)
@@ -401,6 +411,11 @@ func cloudCycle(
 				if revoked, err = revokeAccess(policy, app.Access, update.event); err == nil {
 					endSessions(ctx, revoked)
 				}
+			case cloudEventRole:
+				var changed []string
+				if changed, err = changeRole(policy, update.event); err == nil {
+					endSessions(ctx, changed)
+				}
 			}
 			if err != nil {
 				return false, err
@@ -428,6 +443,41 @@ func revokeAccess(policy *Authenticator, access *Access, event *api.Event) ([]st
 		authIDs[index] = authID
 	}
 	return authIDs, access.Revoke(authIDs...)
+}
+
+// changeRole applies a change of a user's role, and returns whose role it changed: the user, and
+// their own machines, which have the user's role here. What they have open has the old one.
+func changeRole(policy *Authenticator, event *api.Event) ([]string, error) {
+	if len(event.Args()) < 2 {
+		return nil, fmt.Errorf("role change names no role or no one")
+	}
+	role, err := event.ArgString(0)
+	if err != nil {
+		return nil, err
+	}
+	authIDs := make([]string, len(event.Args())-1)
+	for index := range authIDs {
+		if authIDs[index], err = event.ArgString(index + 1); err != nil {
+			return nil, err
+		}
+	}
+	return policy.setRole(role, authIDs)
+}
+
+// routedApp is app for callers through the cloud. A user keeps the role they signed in to the
+// cloud with until they sign in again, so the role this machine was told of since takes its place.
+func routedApp(app *App, policy *Authenticator) *App {
+	if app.NewSession == nil {
+		return app
+	}
+	routed := *app
+	routed.NewSession = func(authID, authRole string) (*api.Session, error) {
+		if role, known := policy.role(authID); known && strings.HasPrefix(authRole, cloudUserRolePrefix) {
+			authRole = cloudUserRolePrefix + role
+		}
+		return app.NewSession(authID, authRole)
+	}
+	return &routed
 }
 
 type cloudDisconnected struct{ message string }

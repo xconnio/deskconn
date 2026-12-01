@@ -122,7 +122,7 @@ func TestRevokedUserIsCutOff(t *testing.T) {
 		RootCertificates: [][]byte{listener.Certificate}, Realm: cloudRealm, MachineID: machineID,
 		CredentialsFile: credentialsPath, PrincipalsFile: principalsPath,
 		ProcedureListKeys: procedureKeys, TopicAccessRevokedFormat: "revoke.%s",
-		ICEServers:    []api.WebRTCICEServer{{URLs: []string{"stun:127.0.0.1:9"}}},
+		ICEServers:    []api.WebRTCICEServer{{URLs: []string{unreachableSTUN}}},
 		RetryInterval: 10 * time.Millisecond,
 	}
 	runContext, stop := context.WithCancel(ctx)
