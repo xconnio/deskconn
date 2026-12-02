@@ -12,8 +12,10 @@ import (
 	"github.com/xconnio/xconn/bindings/go/auth"
 )
 
-// Standalone URL schemes: quic://host:port, or https://host:port[/path] for WebTransport.
+// Standalone URL schemes: yamux://host:port (TCP, without TLS), quic://host:port, or
+// https://host:port[/path] for WebTransport.
 const (
+	SchemeYamux        = "yamux"
 	SchemeQUIC         = "quic"
 	SchemeWebTransport = "https"
 )
@@ -26,10 +28,10 @@ func ParseStandaloneURL(rawURL string) (*url.URL, error) {
 		return nil, fmt.Errorf("invalid url %q: %w", rawURL, err)
 	}
 	switch u.Scheme {
-	case SchemeQUIC, SchemeWebTransport:
+	case SchemeYamux, SchemeQUIC, SchemeWebTransport:
 	default:
-		return nil, fmt.Errorf("unsupported url scheme %q (use quic://host:port, or https://host:port "+
-			"for WebTransport)", u.Scheme)
+		return nil, fmt.Errorf("unsupported url scheme %q (use yamux://host:port, quic://host:port, or "+
+			"https://host:port for WebTransport)", u.Scheme)
 	}
 	if u.Host == "" || u.Port() == "" {
 		return nil, fmt.Errorf("invalid url %q: missing host:port", rawURL)
@@ -51,12 +53,26 @@ func StandaloneTLSConfig(certHash string) (*tls.Config, error) {
 }
 
 // ConnectStandalone connects to the standalone machine at rawURL (see ParseStandaloneURL)
-// over QUIC or WebTransport, and joins realm.
+// over yamux, QUIC or WebTransport, and joins realm.
 func ConnectStandalone(ctx context.Context, rawURL, certHash, realm string,
 	authenticator auth.ClientAuthenticator) (*MachineConn, error) {
 	u, err := ParseStandaloneURL(rawURL)
 	if err != nil {
 		return nil, err
+	}
+	if u.Scheme == SchemeYamux {
+		// yamux has no TLS, so there's no certificate for certHash to pin: refuse one rather
+		// than connect unencrypted to a machine that looks pinned.
+		if certHash != "" {
+			return nil, fmt.Errorf("cert-hash is for quic:// and https:// URLs: yamux has no TLS " +
+				"(remove the cert-hash, or use a quic:// URL)")
+		}
+		client := &xconn.Client{Authenticator: authenticator}
+		sess, err := client.Connect(ctx, u.String(), realm)
+		if err != nil {
+			return nil, err
+		}
+		return &MachineConn{Session: sess, closeConn: sess.Close, close: sess.Close}, nil
 	}
 	tlsConfig, err := StandaloneTLSConfig(certHash)
 	if err != nil {
@@ -96,7 +112,7 @@ func closeSessionAndConn(closeSession, closeConn func() error) func() error {
 	}
 }
 
-// MachineConn owns a machine session and its QUIC or WebTransport connection.
+// MachineConn owns a machine session and its yamux, QUIC or WebTransport connection.
 // Feature streams are attached to ordinary RPC arguments and results.
 type MachineConn struct {
 	*xconn.Session

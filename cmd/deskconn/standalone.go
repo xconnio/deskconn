@@ -35,8 +35,12 @@ func addStandaloneMachine(cfgDirectory string, machine common.StandaloneMachine)
 	if strings.TrimSpace(machine.Name) == "" || strings.ContainsAny(machine.Name, " \t\n:") {
 		return &usageError{msg: "machine name can't be empty or contain spaces or ':'"}
 	}
-	if _, err := connectivity.ParseStandaloneURL(machine.URL); err != nil {
+	u, err := connectivity.ParseStandaloneURL(machine.URL)
+	if err != nil {
 		return err
+	}
+	if u.Scheme == connectivity.SchemeYamux && machine.CertHash != "" {
+		return &usageError{msg: "--cert-hash is for quic:// and https:// URLs: yamux has no TLS"}
 	}
 	if _, err := connectivity.StandaloneTLSConfig(machine.CertHash); err != nil {
 		return err

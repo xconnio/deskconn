@@ -14,11 +14,12 @@ import (
 
 const WebTransportPath = "/wamp"
 
-// StandaloneConfig serves an application without a cloud attachment.
+// StandaloneConfig serves an application without a cloud attachment, over QUIC (UDP), yamux
+// (TCP, without TLS) and WebTransport (UDP), each where its address is set.
 type StandaloneConfig struct {
-	WebSocketAddress    string
 	Authenticator       auth.ServerAuthenticator
 	QUICAddress         string
+	YamuxAddress        string
 	WebTransportAddress string
 	TLSConfig           *tls.Config
 	Realm               string
@@ -93,8 +94,8 @@ func RunStandalone(parent context.Context, app *App, config *StandaloneConfig) e
 		return fmt.Errorf("standalone configuration and application are required")
 	}
 
-	if config.QUICAddress == "" && config.WebTransportAddress == "" {
-		return fmt.Errorf("standalone mode needs a QUIC or WebTransport address")
+	if config.QUICAddress == "" && config.YamuxAddress == "" && config.WebTransportAddress == "" {
+		return fmt.Errorf("standalone mode needs a QUIC, yamux or WebTransport address")
 	}
 
 	if config.TLSConfig == nil || len(config.TLSConfig.Certificates) == 0 {
@@ -119,12 +120,6 @@ func RunStandalone(parent context.Context, app *App, config *StandaloneConfig) e
 	}
 	server := api.NewServer(router, policy, nil)
 	defer server.Close()
-	if config.WebSocketAddress != "" {
-		if _, err := server.ListenAndServeWebSocket(api.NetworkTCP, config.WebSocketAddress); err != nil {
-			return err
-		}
-	}
-
 	var quicListeners []*api.QUICListener
 	certificate := config.TLSConfig.Certificates[0]
 	if config.QUICAddress != "" {
@@ -134,6 +129,13 @@ func RunStandalone(parent context.Context, app *App, config *StandaloneConfig) e
 		}
 		quicListeners = append(quicListeners, listener)
 		log.Infof("standalone: serving deskconn at quic://%s (QUIC)", config.QUICAddress)
+	}
+
+	if config.YamuxAddress != "" {
+		if _, err := server.ListenAndServeYamux(api.NetworkTCP, config.YamuxAddress); err != nil {
+			return err
+		}
+		log.Infof("standalone: serving deskconn at yamux://%s (yamux, TCP)", config.YamuxAddress)
 	}
 
 	if config.WebTransportAddress != "" {

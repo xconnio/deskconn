@@ -148,7 +148,7 @@ func groupHelpExamples(group string) []string {
 		return []string{
 			"desk machine ls",
 			"desk machine info office",
-			"desk machine add lab --url quic://lab.example.com:18080 --cert-hash <fingerprint> --private-key <key>",
+			"desk machine add lab --url quic://lab.example.com:18081 --cert-hash <fingerprint> --private-key <key>",
 			"desk machine remove lab",
 		}
 	case "auth":
