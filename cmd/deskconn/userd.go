@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -77,7 +78,7 @@ func runUserd(flags userdFlags, standalone bool) {
 		if !slices.ContainsFunc(fixedUsers, func(user userd.StandaloneUser) bool {
 			return user.Role == common.RoleAdmin
 		}) {
-			log.Printf("standalone: no user has role %s, so no one can add or remove users while serving",
+			log.Warnf("standalone: no %s user, so users can't be added or removed while serving",
 				common.RoleAdmin)
 		}
 
@@ -113,8 +114,8 @@ func runUserd(flags userdFlags, standalone bool) {
 	isDesktop := runtime.GOOS != "linux" || os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != ""
 
 	if !isDesktop {
-		log.Println("no display detected (DISPLAY/WAYLAND_DISPLAY unset), " +
-			"running in server mode: display APIs disabled")
+		log.Debugf("no display (DISPLAY/WAYLAND_DISPLAY unset): %s reports a server",
+			common.ProcedureMachineIsDesktop)
 	}
 
 	deskconnApis := userd.NewDeskconn(isDesktop, cfgDirectory)
@@ -216,10 +217,6 @@ func newStandaloneConfig(cfgDirectory, transport, quicAddr, wtAddr, certFile,
 	if err != nil {
 		return nil, err
 	}
-	fmt.Printf("standalone: certificate SHA-256 fingerprint %s (clients that don't trust its issuer "+
-		"pin it with desk machine add --cert-hash %s)\n", common.CertificateFingerprint(cert),
-		common.CertificateFingerprint(cert))
-
 	config := &xconnd.StandaloneConfig{
 		TLSConfig:  &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13},
 		Realm:      common.StandaloneRealm,
@@ -231,7 +228,38 @@ func newStandaloneConfig(cfgDirectory, transport, quicAddr, wtAddr, certFile,
 	if transport == transportWebTransport || transport == transportBoth {
 		config.WebTransportAddress = wtAddr
 	}
+	logCertificateHint(config, cert, certFile == "")
 	return config, nil
+}
+
+// logCertificateHint logs the certificate's fingerprint when the machine serves over TLS (QUIC
+// or WebTransport), for clients to pin with --cert-hash. For the generated self-signed
+// certificate, which clients can only pin, it logs the whole desk machine add command.
+func logCertificateHint(config *xconnd.StandaloneConfig, cert tls.Certificate, selfSigned bool) {
+	scheme, address := xconnd.SchemeQUIC, config.QUICAddress
+	if address == "" {
+		scheme, address = xconnd.SchemeWebTransport, config.WebTransportAddress
+	}
+	if address == "" {
+		return
+	}
+	fingerprint := common.CertificateFingerprint(cert)
+	transport := "QUIC"
+	if scheme == xconnd.SchemeWebTransport {
+		transport = "WebTransport"
+	}
+	host, port, err := net.SplitHostPort(address)
+	if !selfSigned || err != nil {
+		log.Infof("standalone: %s certificate fingerprint (SHA-256) %s, for clients that pin it with --cert-hash",
+			transport, fingerprint)
+		return
+	}
+	if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
+		host = "<host>"
+	}
+	log.Infof("standalone: %s is using a self-signed certificate, so add this machine on clients with:", transport)
+	log.Infof("  desk machine add <name> --url %s://%s --cert-hash %s",
+		scheme, net.JoinHostPort(host, port), fingerprint)
 }
 
 // standaloneAuth gathers who may always connect in standalone mode, the --config users and the
@@ -258,7 +286,7 @@ func standaloneAuth(flags userdFlags, logLogins bool) ([]userd.StandaloneUser, e
 			if user.Role == common.RoleAdmin {
 				role = common.RoleAdmin
 			}
-			log.Printf("standalone: %s logs in with %s, as %s", user.Username, loginMethods(user), role)
+			log.Infof("standalone: user %s (%s) logs in with %s", user.Username, role, loginMethods(user))
 		}
 	}
 	return fixed, nil

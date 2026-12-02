@@ -110,7 +110,7 @@ func (d *Deskconn) Register(session *xconn.Session) error {
 			return response.Err
 		}
 
-		log.Printf("Registered procedure %s", uri)
+		log.Debugf("Registered procedure %s", uri)
 	}
 
 	// Each app's procedures, registered while that app is enabled (see Deskconn.apps).

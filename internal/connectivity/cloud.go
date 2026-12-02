@@ -6,11 +6,12 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"strings"
 	"sync"
 	"time"
+
+	log "github.com/sirupsen/logrus"
 
 	"github.com/xconnio/deskconn/internal/notify"
 	api "github.com/xconnio/xconn/bindings/go"
@@ -365,14 +366,14 @@ func cloudCycle(
 	}
 	routeContext := fmt.Sprintf("hub=%s realm=%s procedures=%q prefixes=%q",
 		config.Address, credentials.Realm, app.Procedures, app.Prefixes)
-	log.Printf("Registering Deskconn Hub routes: %s", routeContext)
+	log.Debugf("Registering Deskconn Hub routes: %s", routeContext)
 	registrationStart := time.Now()
 	bridge, err := NewBridge(ctx, device, routedApp(app, policy))
 	registrationElapsed := time.Since(registrationStart).Round(time.Microsecond)
 	if err != nil {
 		return false, fmt.Errorf("register Deskconn Hub routes (%s) after %s: %w", routeContext, registrationElapsed, err)
 	}
-	log.Printf("Registered Deskconn Hub routes in %s: %s", registrationElapsed, routeContext)
+	log.Debugf("Registered Deskconn Hub routes in %s: %s", registrationElapsed, routeContext)
 	defer bridge.Close()
 	provider := api.NewWebRTCHandler()
 	servers := config.ICEServers
@@ -398,6 +399,7 @@ func cloudCycle(
 		defer func() { _ = endpoint.Close() }()
 	}
 	stopInitialization()
+	log.Infof("serving deskconn through the Deskconn Hub at quic://%s (realm %s)", config.Address, credentials.Realm)
 	for {
 		select {
 		case <-ctx.Done():
