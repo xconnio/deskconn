@@ -49,7 +49,7 @@ func TestDaemonServesOwnMachineInProcess(t *testing.T) {
 		return xconn.NewSession(base, base.Serializer())
 	})
 	registration := session.Register(common.ProcedureProxyStream, userd.ProxyStreamHandler(clients, dir))
-	require.NoError(t, registration.ExecuteContext(t.Context()).Err)
+	require.NoError(t, registration.SendContext(t.Context()).Err)
 
 	for range 2 {
 		daemon, err := deskconn.DialDaemonStreams(t.Context(), ownRealm, dir)

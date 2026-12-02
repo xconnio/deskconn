@@ -68,7 +68,7 @@ func callVPNProcedure(ctx context.Context, cfgDirectory, procedure string) error
 		return err
 	}
 	defer func() { _ = session.Leave() }()
-	return session.Call(procedure).ExecuteContext(ctx).Err
+	return session.Call(procedure).SendContext(ctx).Err
 }
 
 // On Windows the exit node runs inside userd and needs no root helper: see userd/iptunnel_windows.go.

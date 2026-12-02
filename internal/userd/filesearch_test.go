@@ -129,5 +129,5 @@ func TestEncryptedFileSearchStreamsThroughTheRustBridge(t *testing.T) {
 	defer failed.Close()
 	_, err = failed.Receive(ctx)
 	require.ErrorContains(t, err, common.ErrInvalidArgument)
-	require.NoError(t, caller.Call(common.ProcedurePing).ExecuteContext(ctx).Err)
+	require.NoError(t, caller.Call(common.ProcedurePing).SendContext(ctx).Err)
 }

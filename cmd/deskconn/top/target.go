@@ -54,7 +54,7 @@ func (m *Model) fetchConnected() tea.Cmd {
 			return topConnectedMsg{}
 		}
 		defer func() { _ = session.Leave() }()
-		resp := session.Call(common.ProcedureConnectedMachines).ExecuteContext(ctx)
+		resp := session.Call(common.ProcedureConnectedMachines).SendContext(ctx)
 		if resp.Err != nil || len(resp.Args) == 0 {
 			return topConnectedMsg{daemonUp: true}
 		}
@@ -191,11 +191,11 @@ func (s *topSessions) proxy(daemon *xconn.Session, realm, procedure string, args
 	ctx, cancel := context.WithTimeout(context.Background(), topConnectTimeout)
 	defer cancel()
 	if !ready {
-		if err := daemon.Call(common.ProcedureConnect).Args(realm).ExecuteContext(ctx).Err; err != nil {
+		if err := daemon.Call(common.ProcedureConnect).Args(realm).SendContext(ctx).Err; err != nil {
 			return nil, err
 		}
 	}
-	resp := daemon.Call(procedure).Args(args...).ExecuteContext(ctx)
+	resp := daemon.Call(procedure).Args(args...).SendContext(ctx)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -313,7 +313,7 @@ func (s *topSessions) Ping(realm string) error {
 	return s.call(realm, func(session *topSession) error {
 		ctx, cancel := context.WithTimeout(context.Background(), topConnectTimeout)
 		defer cancel()
-		return session.conn.Call(common.ProcedurePing).ExecuteContext(ctx).Err
+		return session.conn.Call(common.ProcedurePing).SendContext(ctx).Err
 	})
 }
 

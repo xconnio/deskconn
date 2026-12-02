@@ -163,7 +163,7 @@ func ProxyPingHandler(clientSessions *ClientSessions, cfgDirectory string) xconn
 		}
 
 		start := time.Now()
-		callResp := machineSess.Call(common.ProcedurePing).Execute()
+		callResp := machineSess.Call(common.ProcedurePing).Send()
 		if callResp.Err != nil {
 			return xconn.NewResultError(common.ErrOperationFailed, callResp.Err.Error())
 		}

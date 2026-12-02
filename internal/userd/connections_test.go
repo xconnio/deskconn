@@ -182,7 +182,7 @@ func (c *testCloud) serveMachine(session *xconn.Session) {
 		},
 	}
 	for procedure, handler := range handlers {
-		require.NoError(c.t, session.Register(procedure, handler).Execute().Err, procedure)
+		require.NoError(c.t, session.Register(procedure, handler).Send().Err, procedure)
 	}
 }
 
@@ -269,7 +269,7 @@ func TestProxiedCallsAtOnce(t *testing.T) {
 	daemon, err := xconn.ConnectInMemory(local, common.LocalRealm)
 	require.NoError(t, err)
 	require.NoError(t, daemon.Register(common.ProcedureProxyFileOp,
-		userd.ProxyFileOpHandler(sessions, cloud.cfgDirectory)).Execute().Err)
+		userd.ProxyFileOpHandler(sessions, cloud.cfgDirectory)).Send().Err)
 	cli, err := xconn.ConnectInMemory(local, common.LocalRealm)
 	require.NoError(t, err)
 
@@ -280,7 +280,7 @@ func TestProxiedCallsAtOnce(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			resp := cli.Call(common.ProcedureProxyFileOp).Args(cloudMachineRealm, procedureTestEcho, []byte("hi")).Execute()
+			resp := cli.Call(common.ProcedureProxyFileOp).Args(cloudMachineRealm, procedureTestEcho, []byte("hi")).Send()
 			require.NoError(t, resp.Err)
 			result, err := resp.ArgBytes(0)
 			require.NoError(t, err)
@@ -301,11 +301,11 @@ func TestFailedProxiedCallKeepsTheConnection(t *testing.T) {
 	daemon, err := xconn.ConnectInMemory(local, common.LocalRealm)
 	require.NoError(t, err)
 	require.NoError(t, daemon.Register(common.ProcedureProxyMachineInfo,
-		userd.ProxyMachineInfoHandler(sessions, cloud.cfgDirectory)).Execute().Err)
+		userd.ProxyMachineInfoHandler(sessions, cloud.cfgDirectory)).Send().Err)
 	cli, err := xconn.ConnectInMemory(local, common.LocalRealm)
 	require.NoError(t, err)
 
-	resp := cli.Call(common.ProcedureProxyMachineInfo).Args(cloudMachineRealm).Execute()
+	resp := cli.Call(common.ProcedureProxyMachineInfo).Args(cloudMachineRealm).Send()
 	require.ErrorContains(t, resp.Err, "no info today")
 	require.Equal(t, []string{cloudMachineRealm}, connectedRealms(sessions),
 		"the machine failing a call doesn't end the connection to it")

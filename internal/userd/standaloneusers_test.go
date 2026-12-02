@@ -143,7 +143,7 @@ func (a *admin) call(procedure string, args any) (*xconn.Result, error) {
 	case string:
 		call = call.Args(args)
 	}
-	resp := call.Execute()
+	resp := call.Send()
 	return resp, resp.Err
 }
 
@@ -305,7 +305,7 @@ func TestStandaloneUsersOnlyForAdmins(t *testing.T) {
 		caller, err := xconn.NewSession(base, base.Serializer())
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = caller.Close() })
-		return caller.Call(common.ProcedureStandaloneUsersList).Execute().Err
+		return caller.Call(common.ProcedureStandaloneUsersList).Send().Err
 	}
 	require.NoError(t, list(common.RoleAdmin))
 	// No other role, owners' and the cloud's included, nor local sessions.

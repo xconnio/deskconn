@@ -82,9 +82,9 @@ func startStreamProxy(t *testing.T) (string, *userd.ClientSessions) {
 	t.Cleanup(local.Close)
 	t.Cleanup(func() { _ = listener.Close(); _ = session.Close() })
 	registration := session.Register(common.ProcedureProxyStream, userd.ProxyStreamHandler(clients, dir))
-	require.NoError(t, registration.ExecuteContext(t.Context()).Err)
+	require.NoError(t, registration.SendContext(t.Context()).Err)
 	registration = session.Register(common.ProcedureProxyUpload, userd.ProxyUploadHandler(clients, dir))
-	require.NoError(t, registration.ExecuteContext(t.Context()).Err)
+	require.NoError(t, registration.SendContext(t.Context()).Err)
 	return dir, clients
 }
 
@@ -131,7 +131,7 @@ func TestDaemonUploadsLocalFileByPath(t *testing.T) {
 		Args(streamProxyTestRealm, source, destination, 2, true).
 		ProgressReceiver(func(result *xconn.Result) {
 			progress.WriteString(result.ArgStringOr(0, ""))
-		}).ExecuteContext(t.Context())
+		}).SendContext(t.Context())
 	require.NoError(t, result.Err)
 	require.Contains(t, progress.String(), "source.bin")
 	uploaded, err := os.ReadFile(destination)
@@ -157,7 +157,7 @@ func TestDaemonStreamProxyRejectsNonStreamProcedures(t *testing.T) {
 	daemon, err := deskconn.DialDaemonStreams(t.Context(), streamProxyTestRealm, directory)
 	require.NoError(t, err)
 	defer daemon.Close()
-	result := daemon.Call(common.ProcedureKeyExchange).ExecuteContext(t.Context())
+	result := daemon.Call(common.ProcedureKeyExchange).SendContext(t.Context())
 	var application *xconn.Error
 	require.ErrorAs(t, result.Err, &application)
 	require.Equal(t, common.ErrNotAuthorized, application.URI)
@@ -194,7 +194,7 @@ func TestShellReportsMissingProcedure(t *testing.T) {
 		}
 		return xconn.NewResultError(common.ErrNoSuchProcedure)
 	}
-	require.NoError(t, session.Register(common.ProcedureProxyStream, proxy).ExecuteContext(t.Context()).Err)
+	require.NoError(t, session.Register(common.ProcedureProxyStream, proxy).SendContext(t.Context()).Err)
 
 	err = deskconn.RunShell(t.Context(), "", streamProxyTestRealm, directory)
 	require.ErrorContains(t, err,

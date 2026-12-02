@@ -62,7 +62,7 @@ func TestReadFileMissingKeepsPathOutOfError(t *testing.T) {
 func TestFileCatRejectsPlainPath(t *testing.T) {
 	caller := connectFileCatSessions(t)
 
-	callResp := caller.Call(common.ProcedureFileCat).Args("/etc/hostname").Execute()
+	callResp := caller.Call(common.ProcedureFileCat).Args("/etc/hostname").Send()
 	require.ErrorContains(t, callResp.Err, "call key exchange first")
 }
 
@@ -81,7 +81,7 @@ func TestReadFileViaEncryptedProxy(t *testing.T) {
 	require.NoError(t, err)
 	defer backend.Close()
 	require.NoError(t, backend.Register(common.ProcedureProxyCat,
-		userd.ProxyCatHandler(sessions, t.TempDir())).Execute().Err)
+		userd.ProxyCatHandler(sessions, t.TempDir())).Send().Err)
 	caller, err := xconn.ConnectInMemory(router, "local")
 	require.NoError(t, err)
 	defer caller.Close()
@@ -108,7 +108,7 @@ func TestReadFileReportsFailureAfterProgress(t *testing.T) {
 				return xconn.NewResultError(common.ErrOperationFailed, err.Error())
 			}
 			return xconn.NewResultError(common.ErrOperationFailed, "read failed")
-		}).Execute().Err)
+		}).Send().Err)
 	caller, err := xconn.ConnectInMemory(router, "local")
 	require.NoError(t, err)
 	defer caller.Close()

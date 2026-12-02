@@ -28,11 +28,11 @@ func OpenRPCStream(ctx context.Context, session StreamSession, procedure string,
 		go func() {
 			defer close(stream.done)
 			defer endpoint.Close()
-			stream.result = session.Call(procedure).Arg(nil).Arg(xconn.DuplexStream(endpoint)).ExecuteContext(lifetime)
+			stream.result = session.Call(procedure).Arg(nil).Arg(xconn.DuplexStream(endpoint)).SendContext(lifetime)
 		}()
 		return stream, nil
 	}
-	result := session.Call(procedure).ExecuteContext(ctx)
+	result := session.Call(procedure).SendContext(ctx)
 	if result.Err != nil {
 		return nil, result.Err
 	}

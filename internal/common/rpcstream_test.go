@@ -41,7 +41,7 @@ func TestRPCStreamInputAndResultEndpoints(t *testing.T) {
 		}
 		_, _ = io.Copy(io.Discard, stream)
 		return xconn.NewResult()
-	}).ExecuteContext(ctx).Err)
+	}).SendContext(ctx).Err)
 	require.NoError(t, callee.Register("output", func(ctx context.Context, _ *xconn.Invocation) *xconn.Result {
 		endpoint, worker := net.Pipe()
 		stop := context.AfterFunc(ctx, func() { _ = worker.Close() })
@@ -54,7 +54,7 @@ func TestRPCStreamInputAndResultEndpoints(t *testing.T) {
 			}
 		}()
 		return xconn.NewResult(nil, xconn.DuplexStream(endpoint))
-	}).ExecuteContext(ctx).Err)
+	}).SendContext(ctx).Err)
 	for _, procedure := range []string{"input", "output"} {
 		stream, openErr := common.OpenRPCStream(ctx, caller, procedure, procedure == "input")
 		require.NoError(t, openErr)
@@ -68,7 +68,7 @@ func TestRPCStreamInputAndResultEndpoints(t *testing.T) {
 	}
 	require.NoError(t, callee.Register("denied", func(context.Context, *xconn.Invocation) *xconn.Result {
 		return xconn.NewResultError("test.denied")
-	}).ExecuteContext(ctx).Err)
+	}).SendContext(ctx).Err)
 	stream, err := common.OpenRPCStream(ctx, caller, "denied", true)
 	require.NoError(t, err)
 	defer stream.Close()

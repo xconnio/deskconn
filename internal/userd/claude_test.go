@@ -42,7 +42,7 @@ func isolatedHome(t *testing.T) string {
 func TestClaudeSessionListHandlerMissingKeyExchange(t *testing.T) {
 	caller := setupDeskconnWithInstance(t)
 
-	callResp := caller.Call(common.ProcedureClaudeSessionList).Execute()
+	callResp := caller.Call(common.ProcedureClaudeSessionList).Send()
 	require.ErrorContains(t, callResp.Err, "no session keys")
 }
 
@@ -58,7 +58,7 @@ func TestClaudeSessionListHandlerNoMatchingSessionsReturnsEmpty(t *testing.T) {
 func TestClaudeSessionPullHandlerMissingKeyExchange(t *testing.T) {
 	caller := setupDeskconnWithInstance(t)
 
-	callResp := caller.Call(common.ProcedureClaudeSessionPull).Execute()
+	callResp := caller.Call(common.ProcedureClaudeSessionPull).Send()
 	require.ErrorContains(t, callResp.Err, "no session keys")
 }
 

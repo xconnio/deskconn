@@ -391,7 +391,7 @@ func registerLocalProcedures(session *xconn.Session, deskconnApis *userd.Deskcon
 	}
 
 	for uri, handler := range handlers {
-		if resp := session.Register(uri, handler).Execute(); resp.Err != nil {
+		if resp := session.Register(uri, handler).Send(); resp.Err != nil {
 			return resp.Err
 		}
 	}

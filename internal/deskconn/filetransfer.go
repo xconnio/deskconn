@@ -266,7 +266,7 @@ func UploadViaDaemon(directory, realm, source, destination, mode string, streams
 	done := make(chan error, 1)
 	go func() {
 		defer session.Close()
-		done <- call.ExecuteContext(ctx).Err
+		done <- call.SendContext(ctx).Err
 	}()
 	select {
 	case <-ctx.Done():

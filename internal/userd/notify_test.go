@@ -27,7 +27,7 @@ func TestNotificationsSentToTheMachine(t *testing.T) {
 	require.NoError(t, err)
 
 	// Only once keys are exchanged, like the machine's other encrypted procedures.
-	callResp := caller.Call(common.ProcedureNotify).Args(payload).Execute()
+	callResp := caller.Call(common.ProcedureNotify).Args(payload).Send()
 	require.ErrorContains(t, callResp.Err, "call key exchange first")
 
 	enc, err := common.ClientKeyExchange(caller)

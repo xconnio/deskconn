@@ -106,7 +106,7 @@ func (d *Deskconn) Register(session *xconn.Session) error {
 	// remotecontrol-app.
 
 	for uri, handler := range handlers {
-		response := session.Register(uri, handler).Invoke(protocol.InvokeLast).Execute()
+		response := session.Register(uri, handler).Invoke(protocol.InvokeLast).Send()
 		if response.Err != nil {
 			return response.Err
 		}
@@ -119,7 +119,7 @@ func (d *Deskconn) Register(session *xconn.Session) error {
 		return err
 	}
 
-	subResp := session.Subscribe(MetaTopicSessionLeave, d.handleSessionLeave).Execute()
+	subResp := session.Subscribe(MetaTopicSessionLeave, d.handleSessionLeave).Send()
 	if subResp.Err != nil {
 		return subResp.Err
 	}

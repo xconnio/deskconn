@@ -57,9 +57,9 @@ func ProxyStreamHandler(clients *ClientSessions, directory string) xconn.Invocat
 				return xconn.NewResultError(common.ErrInvalidArgument, openErr.Error())
 			}
 			defer stream.Close()
-			return session.Call(procedure).Arg(nil).Arg(xconn.DuplexStream(stream)).ExecuteContext(ctx)
+			return session.Call(procedure).Arg(nil).Arg(xconn.DuplexStream(stream)).SendContext(ctx)
 		}
-		result := session.Call(procedure).ExecuteContext(ctx)
+		result := session.Call(procedure).SendContext(ctx)
 		if result.Err != nil {
 			return result
 		}

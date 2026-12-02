@@ -74,7 +74,7 @@ const machineAnswersTimeout = 10 * time.Second
 func machineAnswers(ctx context.Context, session *xconn.Session) error {
 	ctx, cancel := context.WithTimeout(ctx, machineAnswersTimeout)
 	defer cancel()
-	err := session.Call(common.ProcedurePing).ExecuteContext(ctx).Err
+	err := session.Call(common.ProcedurePing).SendContext(ctx).Err
 	if err != nil && strings.Contains(err.Error(), common.ErrNoSuchProcedure) {
 		return ErrMachineOffline
 	}

@@ -26,12 +26,12 @@ func TestAppEncryption(t *testing.T) {
 	require.NoError(t, enc.Register(app, keyExchange))
 	require.NoError(t, app.Register(echo, enc.Encrypted(func(_ context.Context, req []byte) (any, error) {
 		return string(req), nil
-	})).Execute().Err)
+	})).Send().Err)
 	require.NoError(t, app.Register(fail, enc.Encrypted(func(_ context.Context, _ []byte) (any, error) {
 		return nil, &xconn.Error{URI: common.ErrInvalidArgument, Args: []any{"bad"}}
-	})).Execute().Err)
+	})).Send().Err)
 
-	require.ErrorContains(t, client.Call(echo).Execute().Err, "call key exchange first")
+	require.ErrorContains(t, client.Call(echo).Send().Err, "call key exchange first")
 
 	keys, err := common.ClientKeyExchangeWith(client, keyExchange)
 	require.NoError(t, err)

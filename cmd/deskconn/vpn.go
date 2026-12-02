@@ -323,7 +323,7 @@ func runVPNServe(cliCtx context.Context, cfgDirectory string) error {
 		return err
 	}
 
-	resp := localSession.Call(common.ProcedureProxyVPNStart).Args(socketPath).ExecuteContext(ctx)
+	resp := localSession.Call(common.ProcedureProxyVPNStart).Args(socketPath).SendContext(ctx)
 	if resp.Err != nil {
 		return resp.Err
 	}
@@ -361,5 +361,5 @@ func disarmVPNServing(ctx context.Context, cfgDirectory string) error {
 	}
 	defer func() { _ = localSession.Leave() }()
 
-	return localSession.Call(common.ProcedureProxyVPNStop).ExecuteContext(ctx).Err
+	return localSession.Call(common.ProcedureProxyVPNStop).SendContext(ctx).Err
 }

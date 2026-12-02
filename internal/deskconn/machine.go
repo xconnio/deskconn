@@ -24,7 +24,7 @@ func DaemonConnectedMachines(ctx context.Context, cfgDirectory string) (map[stri
 // ConnectedMachines returns, on daemon, the local daemon's session, when it connected to
 // each machine it's connected to, by realm.
 func ConnectedMachines(daemon *xconn.Session) (map[string]any, error) {
-	resp := daemon.Call(common.ProcedureConnectedMachines).Execute()
+	resp := daemon.Call(common.ProcedureConnectedMachines).Send()
 	if resp.Err != nil {
 		return nil, resp.Err
 	}
@@ -49,7 +49,7 @@ func MachinePinger(cfgDirectory, realm string) (func() (int64, error), func(), e
 		}
 		return func() (int64, error) {
 			start := time.Now()
-			if err := conn.Call(common.ProcedurePing).Execute().Err; err != nil {
+			if err := conn.Call(common.ProcedurePing).Send().Err; err != nil {
 				return 0, err
 			}
 			return time.Since(start).Milliseconds(), nil
@@ -61,7 +61,7 @@ func MachinePinger(cfgDirectory, realm string) (func() (int64, error), func(), e
 		return nil, nil, err
 	}
 	return func() (int64, error) {
-		callResp := localSession.Call(common.ProcedureProxyPing).Args(realm).Execute()
+		callResp := localSession.Call(common.ProcedureProxyPing).Args(realm).Send()
 		if callResp.Err != nil {
 			return 0, callResp.Err
 		}
@@ -78,7 +78,7 @@ func FetchMachineInfo(cfgDirectory, realm, mode string) ([]byte, error) {
 		return nil, err
 	}
 	if session.Proxied {
-		callResp := session.Call(common.ProcedureProxyMachineInfo).Args(realm).Execute()
+		callResp := session.Call(common.ProcedureProxyMachineInfo).Args(realm).Send()
 		if callResp.Err != nil {
 			return nil, callResp.Err
 		}
@@ -101,7 +101,7 @@ func CallMachine(cfgDirectory, machine, procedure string, args ...any) (any, err
 	}
 	defer func() { _ = session.Close() }()
 
-	resp := session.Call(procedure).Args(args...).Execute()
+	resp := session.Call(procedure).Args(args...).Send()
 	if resp.Err != nil {
 		return nil, resp.Err
 	}

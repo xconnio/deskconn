@@ -53,7 +53,7 @@ func startEchoProxy(t *testing.T) (string, *userd.ClientSessions, *xconn.Session
 		go func() { defer stop(); defer worker.Close(); _, _ = io.Copy(worker, worker) }()
 		return xconn.NewResult(nil, xconn.DuplexStream(endpoint))
 	}
-	require.NoError(t, host.Register(common.ProcedureShellStream, handler).ExecuteContext(t.Context()).Err)
+	require.NoError(t, host.Register(common.ProcedureShellStream, handler).SendContext(t.Context()).Err)
 	certificate, err := common.LoadOrCreateCertificate(filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem"))
 	require.NoError(t, err)
 	server := xconn.NewServer(router, cryptosignAuthenticator{}, nil)
@@ -77,7 +77,7 @@ func startEchoProxy(t *testing.T) (string, *userd.ClientSessions, *xconn.Session
 	t.Cleanup(local.Close)
 	t.Cleanup(func() { _ = localListener.Close(); _ = session.Close() })
 	require.NoError(t, session.Register(common.ProcedureProxyStream, userd.ProxyStreamHandler(clients, dir)).
-		ExecuteContext(t.Context()).Err)
+		SendContext(t.Context()).Err)
 	return dir, clients, connection.Session
 }
 

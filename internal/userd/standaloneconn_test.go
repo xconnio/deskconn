@@ -26,7 +26,7 @@ func TestDaemonConnectsToSavedStandaloneMachine(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, machine.Register(common.ProcedurePing, func(context.Context, *xconn.Invocation) *xconn.Result {
 		return xconn.NewResult()
-	}).Execute().Err)
+	}).Send().Err)
 
 	dir := t.TempDir()
 	cert, err := common.LoadOrCreateCertificate(filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem"))
@@ -49,7 +49,7 @@ func TestDaemonConnectsToSavedStandaloneMachine(t *testing.T) {
 	defer cancel()
 	session, err := clients.EnsureMachineSession(ctx, realm, dir)
 	require.NoError(t, err)
-	require.NoError(t, session.Call(common.ProcedurePing).ExecuteContext(ctx).Err)
+	require.NoError(t, session.Call(common.ProcedurePing).SendContext(ctx).Err)
 
 	again, err := clients.EnsureMachineSession(ctx, realm, dir)
 	require.NoError(t, err)

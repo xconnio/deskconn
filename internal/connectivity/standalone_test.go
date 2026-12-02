@@ -54,10 +54,10 @@ func TestStandaloneServesApplicationAndStopsRelays(t *testing.T) {
 			return api.NewResultError("test.read_failed", readErr.Error())
 		}
 		return api.NewResult(inv.CallerAuthID(), api.ReadStream(io.NopCloser(bytes.NewReader(body))))
-	}).ExecuteContext(ctx).Err)
+	}).SendContext(ctx).Err)
 	require.NoError(t, application.Register("com.deskconn.echo", func(_ context.Context, inv *api.Invocation) *api.Result {
 		return api.NewResult(inv.Args()...)
-	}).ExecuteContext(ctx).Err)
+	}).SendContext(ctx).Err)
 	identity, err := api.GenerateSelfSignedTLSConfig()
 	require.NoError(t, err)
 	cert, err := x509.ParseCertificate(identity.Certificates[0].Certificate[0])
@@ -111,7 +111,7 @@ func TestStandaloneServesApplicationAndStopsRelays(t *testing.T) {
 	defer wt.Close()
 	for _, session := range []*api.Session{quic.Session, wt.Session} {
 		require.Eventually(t, func() bool {
-			response := session.Call("com.deskconn.echo").Arg("hello").ExecuteContext(ctx)
+			response := session.Call("com.deskconn.echo").Arg("hello").SendContext(ctx)
 			return response.Err == nil && response.ArgStringOr(0, "") == "hello"
 		}, time.Second, 10*time.Millisecond)
 	}
@@ -127,7 +127,7 @@ func TestStandaloneServesApplicationAndStopsRelays(t *testing.T) {
 	content := bytes.Repeat([]byte{0, 255, 3, 128}, 384*1024)
 	for _, session := range []*api.Session{quic.Session, wt.Session, rtc.Session} {
 		result := session.Call("com.deskconn.transfer").Arg("report.bin").
-			Arg(api.ReadStream(io.NopCloser(bytes.NewReader(content)))).ExecuteContext(ctx)
+			Arg(api.ReadStream(io.NopCloser(bytes.NewReader(content)))).SendContext(ctx)
 		require.NoError(t, result.Err)
 		require.Equal(t, "carol", result.ArgStringOr(0, ""))
 		stream, openErr := result.ArgStream(1)

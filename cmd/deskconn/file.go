@@ -386,7 +386,7 @@ func remoteMachinePathCompletions(cfgDirectory, current string) []string {
 
 	connected, err := deskconn.ConnectedMachines(localSession)
 	if _, ok := connected[realm]; err != nil || !ok {
-		_ = localSession.Call(common.ProcedureConnect).Args(realm).Execute()
+		_ = localSession.Call(common.ProcedureConnect).Args(realm).Send()
 		return nil
 	}
 
@@ -394,7 +394,7 @@ func remoteMachinePathCompletions(cfgDirectory, current string) []string {
 	if err != nil {
 		return nil
 	}
-	resp := localSession.Call(common.ProcedureProxyFileOp).Args(realm, common.ProcedureFileBrowse, browsePayload).Execute()
+	resp := localSession.Call(common.ProcedureProxyFileOp).Args(realm, common.ProcedureFileBrowse, browsePayload).Send()
 	if resp.Err != nil {
 		return nil
 	}

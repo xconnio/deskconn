@@ -9,7 +9,7 @@ import (
 )
 
 func agentProxyCall(localSession *xconn.Session, realm, procedure string, payload []byte) ([]byte, error) {
-	resp := localSession.Call(common.ProcedureProxyFileOp).Args(realm, procedure, payload).Execute()
+	resp := localSession.Call(common.ProcedureProxyFileOp).Args(realm, procedure, payload).Send()
 	if resp.Err != nil {
 		return nil, resp.Err
 	}

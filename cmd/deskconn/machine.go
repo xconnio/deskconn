@@ -358,7 +358,7 @@ func connectMachine(cfgDirectory, machine string) error {
 	if err != nil {
 		return err
 	}
-	if err := session.Call(common.ProcedureConnect).Args(realm).Execute().Err; err != nil {
+	if err := session.Call(common.ProcedureConnect).Args(realm).Send().Err; err != nil {
 		return err
 	}
 	fmt.Printf("connected to %s\n", machine)
@@ -372,7 +372,7 @@ func disconnectMachine(cfgDirectory, machine string, all bool) error {
 	}
 	if all {
 		kwargs := map[string]any{common.DisconnectKwargAll: true}
-		if err := session.Call(common.ProcedureDisconnect).Kwargs(kwargs).Execute().Err; err != nil {
+		if err := session.Call(common.ProcedureDisconnect).Kwargs(kwargs).Send().Err; err != nil {
 			return err
 		}
 		fmt.Println("disconnected all machines")
@@ -386,7 +386,7 @@ func disconnectMachine(cfgDirectory, machine string, all bool) error {
 		return err
 	}
 	kwargs := map[string]any{common.DisconnectKwargRealm: realm}
-	if err := session.Call(common.ProcedureDisconnect).Kwargs(kwargs).Execute().Err; err != nil {
+	if err := session.Call(common.ProcedureDisconnect).Kwargs(kwargs).Send().Err; err != nil {
 		return err
 	}
 	fmt.Printf("disconnected %s\n", machine)
