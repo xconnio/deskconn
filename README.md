@@ -16,6 +16,8 @@ account.
 - **Files:** browse, upload, download, and edit files on your machines.
 - **Networking:** forward ports and connect through VPN exit nodes.
 - **Machine tools:** inspect resources and logs, and manage agent sessions.
+- **Notifications:** show a notification on one of your machines, for example when a long
+  task finishes: `desk notify laptop "Build done"`.
 - **Extensible apps:** connect separate application processes to the local daemon,
   or provide YAML interfaces for existing procedures.
 

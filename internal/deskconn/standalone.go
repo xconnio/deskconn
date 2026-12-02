@@ -184,32 +184,54 @@ func MachineRealm(machineName, cfgDirectory string) (string, error) {
 // managedMachineRealm returns the realm of the account's machine machineName refers to,
 // fetching the account's machines if none are cached yet.
 func managedMachineRealm(machineName, cfgDirectory string) (string, error) {
+	machine, err := ManagedMachine(machineName, cfgDirectory)
+	if err != nil {
+		return "", err
+	}
+	return machine.Realm, nil
+}
+
+// ManagedMachine returns the account's machine machineName refers to, by name, alias or ID,
+// fetching the account's machines if none are cached yet.
+func ManagedMachine(machineName, cfgDirectory string) (common.Machine, error) {
 	machines, err := common.MachinesFromCfg(cfgDirectory)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return "", err
+		return common.Machine{}, err
 	}
 	// No config.yml yet, or one with only standalone machines: fetch the account's machines,
 	// which says so when signed out.
 	if len(machines) == 0 && (errors.Is(err, os.ErrNotExist) || LoggedIn(cfgDirectory)) {
 		machines, err = FetchMachinesFromCloud(cfgDirectory)
 		if err != nil {
-			return "", err
+			return common.Machine{}, err
 		}
 		if err := CacheMachines(cfgDirectory, machines); err != nil {
-			return "", err
+			return common.Machine{}, err
 		}
 	}
 
 	if d, ok := ManagedMachineNamed(machines, machineName); ok {
-		return d.Realm, nil
+		return d, nil
 	}
+	// Else an ID prefix, of only one machine: the first of several could be the wrong one.
+	var matches []common.Machine
 	for _, d := range machines {
-		if strings.HasPrefix(d.Authid, machineName) {
-			return d.Realm, nil
+		if machineName != "" && strings.HasPrefix(d.Authid, machineName) {
+			matches = append(matches, d)
 		}
 	}
-
-	return "", fmt.Errorf("machine not found: %s; see desk machine ls", machineName)
+	switch len(matches) {
+	case 1:
+		return matches[0], nil
+	case 0:
+		return common.Machine{}, fmt.Errorf("machine not found: %s; see desk machine ls", machineName)
+	}
+	names := make([]string, len(matches))
+	for i, d := range matches {
+		names[i] = d.Name
+	}
+	return common.Machine{}, fmt.Errorf("%s is the start of the IDs of %s: give more of the ID, or a name",
+		machineName, strings.Join(names, ", "))
 }
 
 // useStandaloneMachine makes machine's realm resolve to it for this process, and returns

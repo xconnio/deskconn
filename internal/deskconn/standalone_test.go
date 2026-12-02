@@ -90,3 +90,23 @@ func TestStandaloneMachinesShareConfigWithOtherSections(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(data), "mode: accept")
 }
+
+func TestManagedMachineIDPrefixesNameOneMachine(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, deskconn.CacheMachines(dir, []common.Machine{
+		{Authid: "abc123", Name: officeName}, {Authid: "abd456", Name: workName}, {Authid: "f00", Name: "lab"},
+	}))
+
+	machine, err := deskconn.ManagedMachine("abc", dir)
+	require.NoError(t, err)
+	require.Equal(t, officeName, machine.Name)
+	machine, err = deskconn.ManagedMachine("f", dir)
+	require.NoError(t, err)
+	require.Equal(t, "lab", machine.Name)
+
+	// The start of two IDs could be either machine.
+	_, err = deskconn.ManagedMachine("ab", dir)
+	require.ErrorContains(t, err, officeName+", "+workName)
+	_, err = deskconn.ManagedMachine("", dir)
+	require.ErrorContains(t, err, "machine not found")
+}

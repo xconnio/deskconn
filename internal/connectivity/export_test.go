@@ -13,3 +13,5 @@ func (a *Authenticator) AddKey(event *api.Event) error {
 	return err
 }
 func (a *Authenticator) RemoveKeys(event *api.Event) error { return a.removeKeys(event) }
+
+var RegisterNotify = registerNotify
