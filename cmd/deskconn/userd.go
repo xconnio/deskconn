@@ -33,10 +33,6 @@ const streamCloseGrace = 500 * time.Millisecond
 // directory.
 const standaloneUsersFile = "standalone-users.db"
 
-// standaloneWebSocketAddress is where standalone mode also serves plain WebSocket, for WAMP
-// clients without QUIC or WebTransport. It has no TLS, so it's only on localhost.
-const standaloneWebSocketAddress = "127.0.0.1:18082"
-
 // runUserd is the user daemon: the machine's APIs and its connectivity (xconn).
 func runUserd(flags userdFlags, standalone bool) {
 	detachConsole()
@@ -82,12 +78,10 @@ func runUserd(flags userdFlags, standalone bool) {
 				common.RoleAdmin)
 		}
 
-		standaloneConfig, err = newStandaloneConfig(cfgDirectory, *flags.standaloneTransport,
-			*flags.standaloneQUICAddr, *flags.standaloneWTAddr, *flags.standaloneCert, *flags.standaloneKey)
+		standaloneConfig, err = newStandaloneConfig(cfgDirectory, flags)
 		if err != nil {
 			log.Fatalf("standalone: %v", err)
 		}
-		standaloneConfig.WebSocketAddress = standaloneWebSocketAddress
 		standaloneConfig.Authenticator = standaloneUsers
 	}
 
@@ -201,15 +195,14 @@ func runUserd(flags userdFlags, standalone bool) {
 	<-xconnDone
 }
 
-// newStandaloneConfig serves the standalone machine realm over transport (see the transport*
-// constants) with the certificate in certFile/keyFile, or else a self-signed one kept in
-// cfgDirectory, whose fingerprint clients pin with desk machine add --cert-hash.
-func newStandaloneConfig(cfgDirectory, transport, quicAddr, wtAddr, certFile,
-	keyFile string) (*xconnd.StandaloneConfig, error) {
+// newStandaloneConfig serves the standalone machine realm over flags' transports (see the
+// transport* constants) with the certificate in --tls-cert/--tls-key, or else a self-signed one
+// kept in cfgDirectory, whose fingerprint clients pin with desk machine add --cert-hash.
+func newStandaloneConfig(cfgDirectory string, flags userdFlags) (*xconnd.StandaloneConfig, error) {
 	var cert tls.Certificate
 	var err error
-	if certFile != "" {
-		cert, err = tls.LoadX509KeyPair(certFile, keyFile)
+	if *flags.standaloneCert != "" {
+		cert, err = tls.LoadX509KeyPair(*flags.standaloneCert, *flags.standaloneKey)
 	} else {
 		cert, err = common.LoadOrCreateCertificate(filepath.Join(cfgDirectory, "standalone-cert.pem"),
 			filepath.Join(cfgDirectory, "standalone-key.pem"))
@@ -222,13 +215,17 @@ func newStandaloneConfig(cfgDirectory, transport, quicAddr, wtAddr, certFile,
 		Realm:      common.StandaloneRealm,
 		ICEServers: xconnd.ICEServers(),
 	}
-	if transport == transportQUIC || transport == transportBoth {
-		config.QUICAddress = quicAddr
+	for _, transport := range *flags.standaloneTransports {
+		switch transport {
+		case transportQUIC:
+			config.QUICAddress = *flags.standaloneQUICAddr
+		case transportYamux:
+			config.YamuxAddress = *flags.standaloneYamuxAddr
+		case transportWebTransport:
+			config.WebTransportAddress = *flags.standaloneWTAddr
+		}
 	}
-	if transport == transportWebTransport || transport == transportBoth {
-		config.WebTransportAddress = wtAddr
-	}
-	logCertificateHint(config, cert, certFile == "")
+	logCertificateHint(config, cert, *flags.standaloneCert == "")
 	return config, nil
 }
 

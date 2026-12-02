@@ -25,10 +25,11 @@ type serveConfig struct {
 	Users  []serveConfigUser `yaml:"users"`
 }
 
-// serveConfigListen is where standalone mode serves: QUIC, WebTransport or both, by which
-// addresses are set (QUIC on its default address if neither is).
+// serveConfigListen is where standalone mode serves: over each transport whose address is set
+// (QUIC and yamux on their default addresses if none is).
 type serveConfigListen struct {
 	QUIC         string `yaml:"quic"`
+	Yamux        string `yaml:"yamux"`
 	WebTransport string `yaml:"webtransport"`
 	TLSCert      string `yaml:"tls-cert"`
 	TLSKey       string `yaml:"tls-key"`
@@ -44,18 +45,19 @@ type serveConfigUser struct {
 	Role           string   `yaml:"role"`
 }
 
-// transport is the standalone transport the listen addresses set, or "" if they set none.
-func (listen serveConfigListen) transport() string {
-	switch {
-	case listen.QUIC != "" && listen.WebTransport != "":
-		return transportBoth
-	case listen.WebTransport != "":
-		return transportWebTransport
-	case listen.QUIC != "":
-		return transportQUIC
-	default:
-		return ""
+// transports are the standalone transports the listen addresses set, if any.
+func (listen serveConfigListen) transports() []string {
+	var transports []string
+	for _, transport := range []struct{ name, address string }{
+		{transportQUIC, listen.QUIC},
+		{transportYamux, listen.Yamux},
+		{transportWebTransport, listen.WebTransport},
+	} {
+		if transport.address != "" {
+			transports = append(transports, transport.name)
+		}
 	}
+	return transports
 }
 
 // loadServeConfig reads and checks the --config file at path. Relative tls-cert and
@@ -149,11 +151,12 @@ const sampleServeConfig = `# Config for "desk serve --config <this file>". Flags
 # standalone: serve it directly to the users below, without the cloud.
 mode: standalone
 
-# Where standalone mode serves: over QUIC, WebTransport or both, by which addresses are
-# set (QUIC on 0.0.0.0:18080 if neither is).
+# Where standalone mode serves: over each transport whose address is set (QUIC and yamux,
+# on these addresses, if none is).
 listen:
-  quic: 0.0.0.0:18080
-  # webtransport: 0.0.0.0:18081
+  yamux: 0.0.0.0:18080  # TCP, without TLS
+  quic: 0.0.0.0:18081   # UDP
+  # webtransport: 0.0.0.0:18082  # UDP
 
   # TLS certificate and key (PEM); relative paths are relative to this file. Without them,
   # a self-signed certificate is generated and kept in ~/.deskconn.

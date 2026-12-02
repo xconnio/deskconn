@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/alecthomas/kingpin/v2"
+	log "github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
 	"github.com/stretchr/testify/require"
 
 	"github.com/xconnio/deskconn/internal/common"
@@ -24,6 +26,9 @@ func writeServeConfig(t *testing.T, yaml string) string {
 const (
 	alice, bob, carol = "alice", "bob", "carol"
 	testPassword      = "s3cret"
+
+	// serveCommand is desk serve's command name, as the tests parse it.
+	serveCommand = "serve"
 
 	testKeyA = "31f195e2b9f3b05d48fc4e4f7dde83bd97582f42d53e6174f66140a039594830"
 	testKeyB = "65160c38f1c3fa1d0e9cb1c0d8a7bc2f3b2a4fd4bd1bd2f6e2b9cfb1c3a4d5e6"
@@ -71,10 +76,11 @@ users:
 }
 
 func TestServeConfigListenTransport(t *testing.T) {
-	require.Equal(t, "", serveConfigListen{}.transport())
-	require.Equal(t, transportQUIC, serveConfigListen{QUIC: "a"}.transport())
-	require.Equal(t, transportWebTransport, serveConfigListen{WebTransport: "b"}.transport())
-	require.Equal(t, transportBoth, serveConfigListen{QUIC: "a", WebTransport: "b"}.transport())
+	require.Empty(t, serveConfigListen{}.transports())
+	require.Equal(t, []string{transportQUIC}, serveConfigListen{QUIC: "a"}.transports())
+	require.Equal(t, []string{transportWebTransport}, serveConfigListen{WebTransport: "b"}.transports())
+	require.Equal(t, []string{transportQUIC, transportYamux, transportWebTransport},
+		serveConfigListen{QUIC: "a", Yamux: "c", WebTransport: "b"}.transports())
 }
 
 func TestLoadServeConfigRejects(t *testing.T) {
@@ -124,7 +130,7 @@ users:
 	parse := func(args ...string) *serveCommands {
 		app := kingpin.New("desk", "")
 		cmds := registerServeCommands(app)
-		_, err := app.Parse(append([]string{"serve", "--config", path}, args...))
+		_, err := app.Parse(append([]string{serveCommand, "--config", path}, args...))
 		require.NoError(t, err)
 		config, err := loadServeConfig(path)
 		require.NoError(t, err)
@@ -134,9 +140,9 @@ users:
 
 	cmds := parse()
 	require.Equal(t, serveModeStandalone, *cmds.mode)
-	require.Equal(t, transportWebTransport, *cmds.userd.standaloneTransport, "from the addresses set")
+	require.Equal(t, []string{transportWebTransport}, *cmds.userd.standaloneTransports, "from the addresses set")
 	require.Equal(t, "127.0.0.1:2", *cmds.userd.standaloneWTAddr)
-	require.Equal(t, "0.0.0.0:18080", *cmds.userd.standaloneQUICAddr, "unset: the flag's default")
+	require.Equal(t, "0.0.0.0:18081", *cmds.userd.standaloneQUICAddr, "unset: the flag's default")
 	require.Equal(t, []serveConfigUser{
 		{Username: alice, Password: testPassword},
 		{Username: bob, AuthorizedKeys: []string{testKeyA, testKeyB}},
@@ -149,8 +155,9 @@ users:
 	require.Len(t, cmds.userd.configUsers, 2, "the file's users stay")
 	require.Equal(t, []string{"eve:pw"}, *cmds.userd.standaloneUsers, "next to the flags'")
 
-	cmds = parse("--transport", "both")
-	require.Equal(t, transportBoth, *cmds.userd.standaloneTransport, "--transport wins over the addresses")
+	cmds = parse("--transport", "quic", "--transport", "yamux")
+	require.Equal(t, []string{transportQUIC, transportYamux}, *cmds.userd.standaloneTransports,
+		"--transport wins over the addresses")
 }
 
 func TestServeCommandParsing(t *testing.T) {
@@ -186,7 +193,7 @@ func TestWriteSampleServeConfig(t *testing.T) {
 	config, err := loadServeConfig(path)
 	require.NoError(t, err, "the sample is a valid config")
 	require.Equal(t, serveModeStandalone, config.Mode)
-	require.Equal(t, transportQUIC, config.Listen.transport())
+	require.Equal(t, []string{transportQUIC, transportYamux}, config.Listen.transports())
 
 	// And so is everything it has commented out, once uncommented.
 	uncommented := strings.NewReplacer("# webtransport:", "webtransport:", "# tls-", "tls-",
@@ -195,7 +202,7 @@ func TestWriteSampleServeConfig(t *testing.T) {
 		"65160c38...", testKeyA).Replace(sampleServeConfig)
 	config, err = loadServeConfig(writeServeConfig(t, uncommented))
 	require.NoError(t, err, uncommented)
-	require.Equal(t, transportBoth, config.Listen.transport())
+	require.Equal(t, []string{transportQUIC, transportYamux, transportWebTransport}, config.Listen.transports())
 	require.Len(t, config.Users, 2)
 
 	require.NoError(t, os.WriteFile(path, []byte("mine"), 0o644))
@@ -282,4 +289,40 @@ func TestNoStandaloneUsersHelp(t *testing.T) {
 	config, err := loadServeConfig(writeServeConfig(t, yaml))
 	require.NoError(t, err, yaml)
 	require.Len(t, config.Users, 2)
+}
+
+func TestServeDefaultTransports(t *testing.T) {
+	app := kingpin.New("desk", "")
+	cmds := registerServeCommands(app)
+	_, err := app.Parse([]string{serveCommand, "--mode", "standalone"})
+	require.NoError(t, err)
+	require.Equal(t, []string{transportQUIC, transportYamux}, *cmds.userd.standaloneTransports)
+	require.Equal(t, "0.0.0.0:18081", *cmds.userd.standaloneQUICAddr)
+	require.Equal(t, "0.0.0.0:18080", *cmds.userd.standaloneYamuxAddr)
+	require.Equal(t, "0.0.0.0:18082", *cmds.userd.standaloneWTAddr)
+}
+
+func TestServeConfigWarnsIgnoredAddresses(t *testing.T) {
+	path := writeServeConfig(t, "mode: standalone\nlisten:\n  yamux: 127.0.0.1:1\n")
+	warnings := func(args ...string) []string {
+		hook := logtest.NewGlobal()
+		defer log.StandardLogger().ReplaceHooks(make(log.LevelHooks))
+		app := kingpin.New("desk", "")
+		cmds := registerServeCommands(app)
+		_, err := app.Parse(append([]string{serveCommand, "--config", path}, args...))
+		require.NoError(t, err)
+		config, err := loadServeConfig(path)
+		require.NoError(t, err)
+		cmds.apply(config)
+		var messages []string
+		for _, entry := range hook.AllEntries() {
+			messages = append(messages, entry.Message)
+		}
+		return messages
+	}
+
+	require.Equal(t, []string{"--quic-address is ignored: the config's listen: serves only yamux; " +
+		"add quic: there or pass --transport"}, warnings("--quic-address", "0.0.0.0:9"))
+	require.Empty(t, warnings("--yamux-address", "0.0.0.0:9"), "a transport the config serves")
+	require.Empty(t, warnings("--quic-address", "0.0.0.0:9", "--transport", "quic"), "--transport chose")
 }

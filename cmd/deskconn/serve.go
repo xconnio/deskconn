@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"os"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/alecthomas/kingpin/v2"
@@ -22,18 +24,19 @@ const (
 // Standalone transports (--transport).
 const (
 	transportQUIC         = "quic"
+	transportYamux        = "yamux"
 	transportWebTransport = "webtransport"
-	transportBoth         = "both"
 )
 
 // userdFlags configure the user daemon (desk serve --mode user or standalone).
 type userdFlags struct {
-	standaloneTransport *string
-	standaloneQUICAddr  *string
-	standaloneWTAddr    *string
-	standaloneCert      *string
-	standaloneKey       *string
-	standaloneUsers     *[]string
+	standaloneTransports *[]string
+	standaloneQUICAddr   *string
+	standaloneYamuxAddr  *string
+	standaloneWTAddr     *string
+	standaloneCert       *string
+	standaloneKey        *string
+	standaloneUsers      *[]string
 
 	// terminalHistory and terminalHistoryTotal bound the output history of persistent
 	// terminal sessions (see terminal.Manager.SetHistoryLimits).
@@ -92,12 +95,15 @@ func registerServeCommands(app *kingpin.Application) *serveCommands {
 		Default(serveModeUser).Enum(serveModeUser, serveModeStandalone, serveModeRoot)
 
 	userd := userdFlags{
-		standaloneTransport: flag("transport", "Standalone transport to serve: quic, webtransport or both").
-			Default(transportQUIC).Enum(transportQUIC, transportWebTransport, transportBoth),
+		standaloneTransports: flag("transport", "Standalone transport to serve: quic, yamux or "+
+			"webtransport; repeat for more").
+			Default(transportQUIC, transportYamux).Enums(transportQUIC, transportYamux, transportWebTransport),
 		standaloneQUICAddr: flag("quic-address", "Where to serve QUIC in standalone mode (host:port, UDP)").
-			Default("0.0.0.0:18080").String(),
+			Default("0.0.0.0:18081").String(),
+		standaloneYamuxAddr: flag("yamux-address", "Where to serve yamux in standalone mode (host:port, "+
+			"TCP, without TLS)").Default("0.0.0.0:18080").String(),
 		standaloneWTAddr: flag("webtransport-address", "Where to serve WebTransport in standalone mode "+
-			"(host:port, UDP)").Default("0.0.0.0:18081").String(),
+			"(host:port, UDP)").Default("0.0.0.0:18082").String(),
 		standaloneCert: flag("tls-cert", "TLS certificate (PEM) for standalone mode; without it, a "+
 			"self-signed one is generated and kept in the config directory").String(),
 		standaloneKey: flag("tls-key", "Private key (PEM) of --tls-cert").String(),
@@ -187,16 +193,36 @@ func (cmds *serveCommands) apply(config *serveConfig) {
 		}
 	}
 	set("mode", cmds.mode, config.Mode)
-	set("transport", cmds.userd.standaloneTransport, config.Listen.transport())
+	if transports := config.Listen.transports(); len(transports) > 0 && !*cmds.setByUser["transport"] {
+		*cmds.userd.standaloneTransports = transports
+	}
 	set("quic-address", cmds.userd.standaloneQUICAddr, config.Listen.QUIC)
+	set("yamux-address", cmds.userd.standaloneYamuxAddr, config.Listen.Yamux)
 	set("webtransport-address", cmds.userd.standaloneWTAddr, config.Listen.WebTransport)
 	set("tls-cert", cmds.userd.standaloneCert, config.Listen.TLSCert)
 	set("tls-key", cmds.userd.standaloneKey, config.Listen.TLSKey)
+	cmds.warnIgnoredAddresses(config.Listen.transports())
 
 	// Kept apart from --user's: a config says which is a password and which a key.
 	cmds.userd.configUsers = config.Users
 
 	if *cmds.mode != serveModeStandalone && (config.Listen != serveConfigListen{} || len(config.Users) > 0) {
 		log.Warnf("config: listen and users are only used in standalone mode, not in %s mode", *cmds.mode)
+	}
+}
+
+// warnIgnoredAddresses warns about each address flag given for a transport the config's listen:
+// leaves out, when it chose the transports: that transport isn't served, so the flag does
+// nothing.
+func (cmds *serveCommands) warnIgnoredAddresses(configTransports []string) {
+	if len(configTransports) == 0 || *cmds.setByUser["transport"] {
+		return
+	}
+	for _, transport := range []string{transportQUIC, transportYamux, transportWebTransport} {
+		flag := transport + "-address"
+		if *cmds.setByUser[flag] && !slices.Contains(configTransports, transport) {
+			log.Warnf("--%s is ignored: the config's listen: serves only %s; add %s: there or pass --transport",
+				flag, strings.Join(configTransports, " and "), transport)
+		}
 	}
 }

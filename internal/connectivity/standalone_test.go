@@ -146,7 +146,7 @@ func TestStandaloneServesApplicationAndStopsRelays(t *testing.T) {
 	}
 }
 
-func TestStandaloneCustomAuthenticatorOverWebSocket(t *testing.T) {
+func TestStandaloneCustomAuthenticatorOverYamux(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	local, listener, backend, err := app.StartAppLayer("local", filepath.Join(t.TempDir(), "app.sock"))
@@ -165,7 +165,7 @@ func TestStandaloneCustomAuthenticatorOverWebSocket(t *testing.T) {
 	stopped := make(chan error, 1)
 	go func() {
 		stopped <- app.RunStandalone(serving, &app.App{Session: backend}, &app.StandaloneConfig{
-			Realm: standaloneTestRealm, QUICAddress: quicAddress, WebSocketAddress: address, TLSConfig: identity,
+			Realm: standaloneTestRealm, QUICAddress: quicAddress, YamuxAddress: address, TLSConfig: identity,
 			Authenticator: app.NewStandaloneAuthenticator(nil, map[string]string{"carol": "password"}),
 		})
 	}()
@@ -175,17 +175,17 @@ func TestStandaloneCustomAuthenticatorOverWebSocket(t *testing.T) {
 		case err := <-stopped:
 			require.NoError(t, err)
 		case <-ctx.Done():
-			t.Fatal("standalone WebSocket listener did not stop")
+			t.Fatal("standalone yamux listener did not stop")
 		}
 	}()
 	client := &api.Client{Authenticator: auth.NewWAMPCRAAuthenticator("carol", "password", nil)}
 	var session *api.Session
 	require.Eventually(t, func() bool {
-		attempt, release := context.WithTimeout(ctx, 100*time.Millisecond)
+		attempt, release := context.WithTimeout(ctx, time.Second)
 		defer release()
-		session, err = client.Connect(attempt, "ws://"+address, standaloneTestRealm)
+		session, err = client.Connect(attempt, "yamux://"+address, standaloneTestRealm)
 		return err == nil
-	}, 3*time.Second, 20*time.Millisecond)
+	}, 5*time.Second, 20*time.Millisecond)
 	defer session.Close()
 	require.Equal(t, "carol", session.Details().AuthID())
 	require.Equal(t, "owner", session.Details().AuthRole())

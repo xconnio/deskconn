@@ -72,6 +72,10 @@ func TestParseStandaloneURL(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "quic://203.0.113.5:18080", u.String())
 
+	u, err = xconnd.ParseStandaloneURL("yamux://203.0.113.5:18080")
+	require.NoError(t, err)
+	require.Equal(t, "yamux://203.0.113.5:18080", u.String())
+
 	u, err = xconnd.ParseStandaloneURL("https://example.com:18081")
 	require.NoError(t, err)
 	require.Equal(t, "https://example.com:18081"+xconnd.WebTransportPath, u.String())
@@ -250,4 +254,11 @@ func TestLoadStandaloneTarget(t *testing.T) {
 	require.ErrorContains(t, err, "no saved private key or password", "connecting fails, without asking")
 	require.ErrorContains(t, common.LoadStandaloneTarget(dir, common.StandaloneMachineRealm("nope")),
 		"no standalone machine named nope")
+}
+
+func TestConnectStandaloneRefusesCertHashOverYamux(t *testing.T) {
+	// An entry pinned to a certificate mustn't connect over yamux, which has none, unencrypted.
+	_, err := xconnd.ConnectStandalone(t.Context(), "yamux://127.0.0.1:1", "ab12", common.StandaloneRealm,
+		auth.NewWAMPCRAAuthenticator(testUser, testPassword, nil))
+	require.ErrorContains(t, err, "yamux has no TLS")
 }

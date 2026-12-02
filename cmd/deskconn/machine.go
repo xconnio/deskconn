@@ -87,11 +87,12 @@ func registerMachineCommands(app *kingpin.Application, cfgDirectory string) *mac
 	cmds.add = machineCmd.Command("add", "Add a standalone machine (served with `desk serve --mode standalone`) "+
 		"to connect to directly")
 	cmds.addName = cmds.add.Arg("name", "Name to refer to the machine by").Required().String()
-	cmds.addURL = cmds.add.Flag("url", "The machine's URL: quic://host:port, or https://host:port "+
-		"for WebTransport").Required().String()
+	cmds.addURL = cmds.add.Flag("url", "The machine's URL: yamux://host:port (TCP, without TLS), "+
+		"quic://host:port, or https://host:port for WebTransport").Required().String()
 	cmds.addUsername = cmds.add.Flag("username", "Username to log in as (default: current user)").String()
 	cmds.addCertHash = cmds.add.Flag("cert-hash", "SHA-256 fingerprint of the machine's certificate, "+
-		"as `desk serve` prints it, to trust it even if self-signed (default: verify against trusted CAs)").String()
+		"as `desk serve` prints it, to trust it even if self-signed (default: verify against trusted CAs); "+
+		"not for yamux, which has no TLS").String()
 	cmds.addKey = cmds.add.Flag("private-key", "Private key (hex) to log in with; see `desk keygen`. "+
 		"Without it, the password is asked for and saved").String()
 
