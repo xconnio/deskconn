@@ -160,6 +160,9 @@ realms:
           - uri: 'com.deskconn.desktop.detach'
             match: exact
             allow_call: true
+          - uri: 'com.deskconn.desktop.notify'
+            match: exact
+            allow_call: true
           - uri: 'com.deskconn.desktop.attach'
             match: exact
             allow_call: true
@@ -299,11 +302,7 @@ realm_source:
         - uri: 'com.deskconn.desktop.{authid}.detach'
           match: exact
           allow_subscribe: true
-        # desk notify: the machine sends a user's notification to their other machines, and
-        # shows those sent to it.
-        - uri: 'com.deskconn.desktop.notify'
-          match: exact
-          allow_call: true
+        # desk notify: the machine shows the notifications its user sends it.
         - uri: 'com.deskconn.desktop.{authid}.notify'
           match: exact
           allow_register: true
