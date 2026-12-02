@@ -211,7 +211,7 @@ func (c *capabilities) sync() error {
 			return err
 		}
 		delete(c.regs, uri)
-		log.Printf("Unregistered procedure %s", uri)
+		log.Debugf("Unregistered procedure %s", uri)
 	}
 
 	for uri, handler := range want {
@@ -223,7 +223,7 @@ func (c *capabilities) sync() error {
 			return resp.Err
 		}
 		c.regs[uri] = resp
-		log.Printf("Registered procedure %s", uri)
+		log.Debugf("Registered procedure %s", uri)
 	}
 	return nil
 }

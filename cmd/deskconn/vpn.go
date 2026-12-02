@@ -207,7 +207,12 @@ func detachFromTerminal(cfgDirectory string) error {
 	if err := unix.Dup2(int(logFile.Fd()), 1); err != nil {
 		return err
 	}
-	return unix.Dup2(int(logFile.Fd()), 2)
+	if err := unix.Dup2(int(logFile.Fd()), 2); err != nil {
+		return err
+	}
+	// Stderr is the log file now, which has no time of its own.
+	setLogFormat()
+	return nil
 }
 
 // claimVPNConnectPID records this process as the one running the tunnel,

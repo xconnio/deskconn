@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"sync"
 
+	log "github.com/sirupsen/logrus"
+
 	api "github.com/xconnio/xconn/bindings/go"
 	"github.com/xconnio/xconn/bindings/go/auth"
 )
@@ -131,6 +133,7 @@ func RunStandalone(parent context.Context, app *App, config *StandaloneConfig) e
 			return err
 		}
 		quicListeners = append(quicListeners, listener)
+		log.Infof("standalone: serving deskconn at quic://%s (QUIC)", config.QUICAddress)
 	}
 
 	if config.WebTransportAddress != "" {
@@ -143,6 +146,8 @@ func RunStandalone(parent context.Context, app *App, config *StandaloneConfig) e
 		if err != nil {
 			return err
 		}
+		log.Infof("standalone: serving deskconn at https://%s%s (WebTransport)",
+			config.WebTransportAddress, WebTransportPath)
 	}
 
 	session, err := api.ConnectInMemory(router, config.Realm)
