@@ -81,6 +81,7 @@ func (d *Deskconn) Register(session *xconn.Session) error {
 		common.ProcedureKeyExchange:        d.handleKeyExchange,
 		common.ProcedureMachineInfo:        d.handleMachineInfo,
 		common.ProcedureMachineIsDesktop:   d.handleMachineIsDesktop,
+		common.ProcedureNotify:             d.handleNotify,
 		common.ProcedureCapabilitiesList:   d.capabilities.handleList,
 		common.ProcedureCapabilitiesSet:    d.capabilities.handleSet,
 		common.ProcedureCapabilitiesWatch:  d.capabilities.handleWatch,

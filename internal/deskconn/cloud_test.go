@@ -32,14 +32,6 @@ type fakeCloud struct {
 	keys     map[string]string // public key -> authid
 	machines []common.Machine
 	deny     bool // the user denies logins in the browser
-	notified []notification
-	// notifyErr is what notifying fails with, when set
-	notifyErr error
-}
-
-// notification is one sent with Notify.
-type notification struct {
-	user, machineID, title, body string
 }
 
 func (*fakeCloud) Methods() []auth.Method {
@@ -108,21 +100,6 @@ func (f *fakeCloud) cloud() *deskconn.Cloud {
 				}
 			}
 			return errors.New("no such machine")
-		},
-		Notify: func(session *xconn.Session, machineID, title, body string) (string, error) {
-			f.Lock()
-			defer f.Unlock()
-			if f.notifyErr != nil {
-				return "", f.notifyErr
-			}
-			f.notified = append(f.notified,
-				notification{session.Details().AuthID(), machineID, title, body})
-			for _, machine := range f.machines {
-				if machine.Authid == machineID {
-					return machine.Name, nil
-				}
-			}
-			return "", errors.New("no such machine")
 		},
 	}
 }

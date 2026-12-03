@@ -41,5 +41,3 @@ var ShellSetupContext = shellSetupContext
 type DetachKeys = detachKeys
 
 func (k *detachKeys) Filter(in []byte) ([]byte, bool) { return k.filter(in) }
-
-var NotifyError = notifyError

@@ -43,10 +43,9 @@ func runNotify(cfgDirectory, machine, title string, message []string) error {
 	if title == "" && body == "" {
 		return errors.New("give a message, a --title, or both")
 	}
-	name, err := deskconn.Notify(cfgDirectory, machine, title, body)
-	if err != nil {
+	if err := deskconn.Notify(cfgDirectory, machine, title, body); err != nil {
 		return err
 	}
-	fmt.Printf("Notified %s\n", name)
+	fmt.Printf("Notified %s\n", machine)
 	return nil
 }

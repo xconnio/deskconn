@@ -40,9 +40,6 @@ type Cloud struct {
 	Attach func(session *xconn.Session, machineID, publicKey, name string) (string, error)
 	// Detach removes machine machineID, on a session signed in as one of its users.
 	Detach func(session *xconn.Session, machineID string) error
-	// Notify shows title and body on machine machineID, on a session signed in as one of its
-	// users, and returns its name.
-	Notify func(session *xconn.Session, machineID, title, body string) (string, error)
 
 	// How the machine's daemon follows who may connect to it, on the cloud realm (see
 	// xconn.CloudConfig): ProcedureListKeys lists the keys, and the topics, which take the
