@@ -79,6 +79,7 @@ const (
 
 	ProcedureMachineInfo      = "com.deskconn.machine.info"
 	ProcedureMachineIsDesktop = "com.deskconn.machine.is_desktop"
+	ProcedureNotify           = "com.deskconn.notify"
 	ProcedureProcessList      = "com.deskconn.process.list"
 	ProcedureProcessSignal    = "com.deskconn.process.signal"
 	ProcedureAppList          = "com.deskconn.app.list"

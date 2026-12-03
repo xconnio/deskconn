@@ -1,59 +1,28 @@
 package deskconn
 
 import (
-	"errors"
+	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 
-	"github.com/xconnio/xconn/bindings/go"
+	"github.com/xconnio/deskconn/internal/common"
 )
 
-// Notify shows title and body on machine, by name, alias or ID, as the signed in user, and
-// returns the name of the machine it reached.
-func Notify(cfgDirectory, machine, title, body string) (string, error) {
-	c, err := currentCloud()
+// Notify shows title and body on machine, by name, alias or ID, as this client's user: on the
+// machine itself, connected to as DefaultMode picks.
+func Notify(cfgDirectory, machine, title, body string) error {
+	realm, err := MachineRealm(machine, cfgDirectory)
 	if err != nil {
-		return "", err
-	}
-	target, err := ManagedMachine(machine, cfgDirectory)
-	if err != nil {
-		return "", err
-	}
-	session, err := ConnectCloudRealm(cfgDirectory)
-	if err != nil {
-		if strings.Contains(err.Error(), ErrAuthenticationFailed) {
-			_ = RemoveCredentialsFiles(cfgDirectory)
-			return "", fmt.Errorf("invalid credentials, please login again")
-		}
-		return "", err
-	}
-	defer func() { _ = session.Leave() }()
-
-	name, err := c.Notify(session, target.Authid, title, body)
-	if err != nil {
-		return "", notifyError(err)
-	}
-	if name == "" {
-		name = target.Name
-	}
-	return name, nil
-}
-
-// notifyError is err, from sending a notification, as the user should read it: the message the
-// service gave, without its URI.
-func notifyError(err error) error {
-	var wampErr *xconn.Error
-	if !errors.As(err, &wampErr) {
 		return err
 	}
-	var parts []string
-	for _, arg := range wampErr.Args {
-		if text, ok := arg.(string); ok && text != "" {
-			parts = append(parts, text)
-		}
-	}
-	if len(parts) == 0 {
+	payload, err := json.Marshal(common.NotifyArgs{Title: title, Body: body})
+	if err != nil {
 		return err
 	}
-	return errors.New(strings.Join(parts, ": "))
+	err = FileOp(context.Background(), realm, cfgDirectory, common.ProcedureNotify, payload, "")
+	if err != nil && strings.Contains(err.Error(), common.ErrNoSuchProcedure) {
+		return fmt.Errorf("%s doesn't show notifications yet: update it with desk self update", machine)
+	}
+	return err
 }

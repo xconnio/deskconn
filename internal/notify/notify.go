@@ -1,5 +1,5 @@
-// Package notify shows the notifications a machine's users send it (desk notify): the account
-// service calls the machine's Handler, which shows them on its desktop.
+// Package notify shows the notifications a machine's users send it (desk notify), on its
+// desktop: sent to the machine itself, or by the account service, which calls its Handler.
 package notify
 
 import (
@@ -47,15 +47,24 @@ func Handler(callerRole string, onNotify func(context.Context, Notification) err
 		if err != nil {
 			return xconn.NewResultError(errNotificationInvalid, err.Error())
 		}
-		if err = onNotify(ctx, notification); err != nil {
-			if errors.Is(err, ErrNoDisplay) {
-				return xconn.NewResultError(errNoDisplay, err.Error())
-			}
-			log.Printf("show a notification from %s: %v", notification.Sender, err)
-			return xconn.NewResultError(errNotificationFailed)
+		if errResult := ErrorResult(onNotify(ctx, notification), notification.Sender); errResult != nil {
+			return errResult
 		}
 		return xconn.NewResult()
 	}
+}
+
+// ErrorResult is the error a call that failed to show sender's notification with err returns,
+// or nil if err is.
+func ErrorResult(err error, sender string) *xconn.Result {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, ErrNoDisplay) {
+		return xconn.NewResultError(errNoDisplay, err.Error())
+	}
+	log.Printf("show a notification from %s: %v", sender, err)
+	return xconn.NewResultError(errNotificationFailed)
 }
 
 // parse reads a notification the account service sent: the title and body, and who sent it in
