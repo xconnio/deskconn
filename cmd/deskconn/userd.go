@@ -148,18 +148,21 @@ func runUserd(flags userdFlags, standalone bool) {
 	// xconn exposes the app layer's machine procedures to remote clients, whichever process
 	// registered them. XConn forwards RPC-associated streams; VPN datagrams
 	// remain native unordered WebRTC channels.
+	// A session per caller, with its authid and authrole, so userd and apps keep each
+	// caller's keys and see its role.
+	callerSession := func(authID, authRole string) (*xconn.Session, error) {
+		base, err := xconn.ConnectInMemoryBase(appRouter, common.LocalRealm, authID, authRole,
+			&serializers.MsgPackSerializer{}, 16)
+		if err != nil {
+			return nil, err
+		}
+		return xconn.NewSession(base, base.Serializer())
+	}
+	// This machine's own user reaches it right here, rather than out through the cloud and back.
+	clientSessions.ServeOwnMachine(callerSession)
 	xconnApp := &xconnd.App{
-		Session: appSession,
-		// A session per remote caller, with its authid and authrole, so userd and apps keep
-		// each caller's keys and see its role.
-		NewSession: func(authID, authRole string) (*xconn.Session, error) {
-			base, err := xconn.ConnectInMemoryBase(appRouter, common.LocalRealm, authID, authRole,
-				&serializers.MsgPackSerializer{}, 16)
-			if err != nil {
-				return nil, err
-			}
-			return xconn.NewSession(base, base.Serializer())
-		},
+		Session:         appSession,
+		NewSession:      callerSession,
 		Prefixes:        append([]string{common.ProcedurePrefix, common.ProcedureAdminPrefix}, common.AppPrefixes()...),
 		DatagramChannel: deskconnApis.HandleDatagramChannel,
 		Access:          access,

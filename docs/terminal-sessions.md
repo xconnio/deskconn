@@ -36,6 +36,10 @@ desk shell office --terminate ID               # end one and its processes
   typed there, without connecting to it: the CLI turns into your shell (`$SHELL`; PowerShell on
   Windows) or the command, in the current directory, with no session to resume. `--list`, `--resume`,
   `--terminate` and an explicit `--mode` still go through the connection, to its persistent sessions.
+- **The daemon serves its own machine itself.** A stream through the daemon to this machine, such as a
+  DeskConn Desktop terminal tab or `desk shell MACHINE --resume`, is opened in the daemon's process, as
+  the user signed in here, not over a connection out to the cloud and back. Its sessions don't depend on
+  the internet; only the daemon restarting interrupts the attachment, which then reconnects.
 
 ## How it works
 

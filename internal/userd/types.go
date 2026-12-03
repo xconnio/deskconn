@@ -44,6 +44,11 @@ type ClientSessions struct {
 	// keys are the proxy handlers' keys for each machine session.
 	keys *proxyKeyCache
 
+	// openOwn opens a session to this machine's own app layer (see ServeOwnMachine); own
+	// are those it opened, by authid.
+	openOwn func(authID, authRole string) (*xconn.Session, error)
+	own     map[string]*xconn.Session
+
 	sync.Mutex
 }
 
@@ -53,6 +58,7 @@ func NewClientSessions() *ClientSessions {
 		disconnected: make(map[string]struct{}),
 		connecting:   make(map[string]chan struct{}),
 		keys:         newProxyKeyCache(),
+		own:          make(map[string]*xconn.Session),
 	}
 }
 
