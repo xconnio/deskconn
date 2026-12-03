@@ -134,11 +134,16 @@ func FileOp(ctx context.Context, realm, cfgDirectory, procedure string, payload 
 	if err != nil {
 		return err
 	}
-	if session.Proxied {
-		resp := session.Call(common.ProcedureProxyFileOp).Args(realm, procedure, payload).Send()
-		return resp.Err
-	}
 	defer session.Close()
-	_, err = CallFileOp(session.Session, procedure, payload)
+	_, err = callFileOp(session, realm, procedure, payload)
 	return err
+}
+
+// callFileOp makes an encrypted call to procedure on realm's machine, through the local daemon's
+// proxy if session is its, and returns the decrypted reply.
+func callFileOp(session *MachineSession, realm, procedure string, payload []byte) ([]byte, error) {
+	if session.Proxied {
+		return agentProxyCall(session.Session, realm, procedure, payload)
+	}
+	return CallFileOp(session.Session, procedure, payload)
 }
