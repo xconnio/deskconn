@@ -70,6 +70,7 @@ Each feature is files in the packages of each side, not a package of its own:
 | VPN                    | `vpn*.go`, `rootd.go`                   | `iptunnel*.go`, `dnsroute.go`, `rootd.go`                                  | `iptunnel*.go`, `datagram.go`                                       | `internal/rootd`, `internal/vpnhelper`, `internal/vpnwin` |
 | Agents                 | `agent.go`                              | `agent*.go`, `bundle.go`                                                   | `agent*.go`, `bundle.go`                                            | `internal/agent`        |
 | Application management | `app.go`                                | `machine.go` (`CallMachine`)                                               | `capabilities.go`, `manifestapps.go`, `externalapps.go`, `apps*.go` |                         |
+| Shares                 | `share.go`                              | `share.go`                                                                 | `share.go`                                                          | deskconn-share          |
 | Machines               | `machine.go`, `standalone.go`           | `machine*.go`, `standalone.go`, `helpers.go`, `format.go`                  | `machineinfo.go`, `info.go`, `battery.go`, `swap_*.go`              |                         |
 
 Their wire types, procedure names and stream messages are in `internal/common`, in a file of

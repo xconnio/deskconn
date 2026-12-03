@@ -37,6 +37,8 @@ type Deskconn struct {
 	standaloneUsers *StandaloneUsers
 	// terminalAccess is who may use persistent terminals (see terminalaccess.go).
 	terminalAccess terminalAccess
+	// shares are the files, folders and secrets this machine shares (see share.go).
+	shares *shares
 }
 
 // ServeStandaloneUsers has Register serve the procedures that list, add and remove users,
@@ -62,6 +64,7 @@ func NewDeskconn(desktopEnvironment bool, cfgDirectory string) *Deskconn {
 		desktop:              desktopEnvironment,
 		vpn:                  newVPNServer(),
 		settings:             newSettings(cfgDirectory),
+		shares:               newShares(cfgDirectory),
 	}
 	d.shellSession.agentForward = d.agentForwardSessions
 	d.capabilities = newCapabilities(d.apps(), cfgDirectory)
@@ -92,6 +95,9 @@ func (d *Deskconn) Register(session *xconn.Session) error {
 		common.ProcedureAppRegister:        d.handleAppRegister,
 		common.ProcedureSettingsList:       d.settings.handleList,
 		common.ProcedureSettingsSave:       d.settings.handleSave,
+		common.ProcedureShareOpen:          d.handleShareOpen,
+		common.ProcedureShareAdd:           d.handleShareAdd,
+		common.ProcedureShareRemove:        d.handleShareRemove,
 		common.ProcedurePing: func(_ context.Context, _ *xconn.Invocation) *xconn.Result {
 			return xconn.NewResult()
 		},
@@ -135,6 +141,7 @@ func (d *Deskconn) handleSessionLeave(event *xconn.Event) {
 	d.keys.delete(sessionID)
 	d.mountHandles.closeSession(sessionID)
 	d.handleAppUnregister(sessionID)
+	d.shares.sessionLeft(sessionID)
 }
 
 func (d *Deskconn) handleKeyExchange(_ context.Context, inv *xconn.Invocation) *xconn.Result {
