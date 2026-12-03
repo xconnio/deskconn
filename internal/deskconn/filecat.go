@@ -135,7 +135,7 @@ func FileOp(ctx context.Context, realm, cfgDirectory, procedure string, payload 
 		return err
 	}
 	if session.Proxied {
-		resp := session.Call(common.ProcedureProxyFileOp).Args(realm, procedure, payload).Execute()
+		resp := session.Call(common.ProcedureProxyFileOp).Args(realm, procedure, payload).Send()
 		return resp.Err
 	}
 	defer session.Close()

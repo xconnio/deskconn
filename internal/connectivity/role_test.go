@@ -66,7 +66,7 @@ func TestRoleChangeAppliesToOpenAccess(t *testing.T) {
 			return &api.Result{Err: err}
 		}
 		return api.NewResult(listed)
-	}).ExecuteContext(ctx).Err)
+	}).SendContext(ctx).Err)
 
 	directory := t.TempDir()
 	local, socket, localSession, err := app.StartAppLayer("local", filepath.Join(directory, "app.sock"))
@@ -77,7 +77,7 @@ func TestRoleChangeAppliesToOpenAccess(t *testing.T) {
 	require.NoError(t, localSession.Register("com.deskconn.role", func(_ context.Context,
 		inv *api.Invocation) *api.Result {
 		return api.NewResult(inv.CallerAuthRole())
-	}).ExecuteContext(ctx).Err)
+	}).SendContext(ctx).Err)
 	require.NoError(t, localSession.Register("com.deskconn.hold", func(context.Context, *api.Invocation) *api.Result {
 		endpoint, worker := net.Pipe()
 		go func() {
@@ -85,7 +85,7 @@ func TestRoleChangeAppliesToOpenAccess(t *testing.T) {
 			_, _ = io.Copy(worker, worker)
 		}()
 		return api.NewResult(nil, api.DuplexStream(endpoint))
-	}).ExecuteContext(ctx).Err)
+	}).SendContext(ctx).Err)
 
 	public, private, err := auth.GenerateCryptoSignKeyPair()
 	require.NoError(t, err)
@@ -137,7 +137,7 @@ func TestRoleChangeAppliesToOpenAccess(t *testing.T) {
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = session.Close() })
 		require.Eventually(t, func() bool {
-			return session.Call("com.deskconn.role").ExecuteContext(ctx).Err == nil
+			return session.Call("com.deskconn.role").SendContext(ctx).Err == nil
 		}, 5*time.Second, time.Millisecond)
 		return session
 	}
@@ -145,7 +145,7 @@ func TestRoleChangeAppliesToOpenAccess(t *testing.T) {
 		t.Helper()
 		var role string
 		require.Eventually(t, func() bool {
-			reply := session.Call("com.deskconn.role").ExecuteContext(ctx)
+			reply := session.Call("com.deskconn.role").SendContext(ctx)
 			role = reply.ArgStringOr(0, "")
 			return reply.Err == nil
 		}, 5*time.Second, 10*time.Millisecond)
@@ -183,7 +183,7 @@ func TestRoleChangeAppliesToOpenAccess(t *testing.T) {
 	bobDirectStream := holdStream(ctx, t, bobDirect)
 
 	require.NoError(t, service.Publish("role.machine").Args(roleMember, revokedUser, revokedOwned).
-		Acknowledge(true).ExecuteContext(ctx).Err)
+		Acknowledge(true).SendContext(ctx).Err)
 	requireEnds(t, bobRoutedStream, "Bob's stream through the Hub")
 	requireEnds(t, bobDirectStream, "Bob's direct stream")
 	require.Eventually(t, listedWith(roleMember), 5*time.Second, time.Millisecond, "the new role is kept")

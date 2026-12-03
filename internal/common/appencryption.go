@@ -30,7 +30,7 @@ func NewAppEncryption() *AppEncryption {
 
 // Register registers keyExchange on session, and forgets callers' keys when they leave.
 func (e *AppEncryption) Register(session *xconn.Session, keyExchange string) error {
-	if resp := session.Register(keyExchange, e.handleKeyExchange).Execute(); resp.Err != nil {
+	if resp := session.Register(keyExchange, e.handleKeyExchange).Send(); resp.Err != nil {
 		return resp.Err
 	}
 	resp := session.Subscribe("wamp.session.on_leave", func(event *xconn.Event) {
@@ -39,7 +39,7 @@ func (e *AppEncryption) Register(session *xconn.Session, keyExchange string) err
 			delete(e.keys, sessionID)
 			e.mu.Unlock()
 		}
-	}).Execute()
+	}).Send()
 	return resp.Err
 }
 

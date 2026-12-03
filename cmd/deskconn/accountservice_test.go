@@ -54,7 +54,7 @@ func startDeviceLogin(t *testing.T, finish map[string]any) {
 		return xconn.NewResult(map[string]any{"device_code": "secret", "user_code": "ABCD-EFGH",
 			"verification_uri": "https://web.example/cli/authorize", "interval": 0})
 	}
-	require.NoError(t, service.Register(procedureCLILoginStart, start).Execute().Err)
+	require.NoError(t, service.Register(procedureCLILoginStart, start).Send().Err)
 	var polls atomic.Int32
 	poll := func(_ context.Context, inv *xconn.Invocation) *xconn.Result {
 		if code, _ := inv.ArgString(0); code != "secret" {
@@ -68,7 +68,7 @@ func startDeviceLogin(t *testing.T, finish map[string]any) {
 		}
 		return xconn.NewResult(finish)
 	}
-	require.NoError(t, service.Register(procedureCLILoginPoll, poll).Execute().Err)
+	require.NoError(t, service.Register(procedureCLILoginPoll, poll).Send().Err)
 
 	server := xconn.NewServer(router, cliOnly{}, nil)
 	t.Cleanup(func() { _ = server.Close() })

@@ -25,7 +25,7 @@ func TestCapabilitiesSetNeedsManager(t *testing.T) {
 
 	caps, err := userd.NewCapabilities([]*userd.App{{ID: "screenshot", Name: "Screenshot"}}, dir, appSession)
 	require.NoError(t, err)
-	require.NoError(t, appSession.Register(common.ProcedureCapabilitiesSet, caps.Set()).Execute().Err)
+	require.NoError(t, appSession.Register(common.ProcedureCapabilitiesSet, caps.Set()).Send().Err)
 
 	device, err := xconnd.NewDeviceRouter(machineRealm)
 	require.NoError(t, err)
@@ -44,7 +44,7 @@ func TestCapabilitiesSetNeedsManager(t *testing.T) {
 
 	set := func(t *testing.T, caller *xconn.Session, enabled bool) error {
 		t.Helper()
-		return caller.Call(common.ProcedureCapabilitiesSet).Args("screenshot", enabled).Execute().Err
+		return caller.Call(common.ProcedureCapabilitiesSet).Args("screenshot", enabled).Send().Err
 	}
 
 	for _, role := range []string{common.RoleOwner, common.RoleAdmin} {

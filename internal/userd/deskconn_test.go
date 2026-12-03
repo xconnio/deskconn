@@ -69,7 +69,7 @@ func TestMachineIsDesktop(t *testing.T) {
 	d := userd.NewDeskconn(true, t.TempDir())
 	require.NoError(t, d.Register(callee))
 
-	callResp := caller.Call(common.ProcedureMachineIsDesktop).Execute()
+	callResp := caller.Call(common.ProcedureMachineIsDesktop).Send()
 	require.NoError(t, callResp.Err)
 
 	isDesktop, err := callResp.ArgBool(0)
@@ -83,7 +83,7 @@ func TestMachineIsDesktopFalseOnServer(t *testing.T) {
 	d := userd.NewDeskconn(false, t.TempDir())
 	require.NoError(t, d.Register(callee))
 
-	callResp := caller.Call(common.ProcedureMachineIsDesktop).Execute()
+	callResp := caller.Call(common.ProcedureMachineIsDesktop).Send()
 	require.NoError(t, callResp.Err)
 
 	isDesktop, err := callResp.ArgBool(0)
@@ -105,7 +105,7 @@ func TestEncryptedProceduresRequireKeyExchange(t *testing.T) {
 		common.ProcedureAppIcon,
 		common.ProcedureShellIsBusy,
 	} {
-		callResp := caller.Call(procedure).Execute()
+		callResp := caller.Call(procedure).Send()
 		require.ErrorContains(t, callResp.Err, "call key exchange first", procedure)
 	}
 }

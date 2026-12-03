@@ -65,7 +65,7 @@ type MountCaller func(ctx context.Context, payload []byte) ([]byte, error)
 func ProxyMountCaller(localSession *xconn.Session, realm string) MountCaller {
 	return func(ctx context.Context, payload []byte) ([]byte, error) {
 		resp := localSession.Call(common.ProcedureProxyFileOp).
-			Args(realm, common.ProcedureMountFS, payload).ExecuteContext(ctx)
+			Args(realm, common.ProcedureMountFS, payload).SendContext(ctx)
 		if resp.Err != nil {
 			return nil, resp.Err
 		}

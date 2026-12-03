@@ -22,7 +22,7 @@ const (
 // last session's registration, fails the cycle so that the next one registers it again.
 func registerNotify(ctx context.Context, cloud *api.Session, procedure, callerRole string,
 	onNotify func(context.Context, notify.Notification) error) (unregister func(), err error) {
-	registration := cloud.Register(procedure, notify.Handler(callerRole, onNotify)).ExecuteContext(ctx)
+	registration := cloud.Register(procedure, notify.Handler(callerRole, onNotify)).SendContext(ctx)
 	if registration.Err != nil {
 		var wampErr *api.Error
 		if errors.As(registration.Err, &wampErr) &&

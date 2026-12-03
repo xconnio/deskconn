@@ -33,7 +33,7 @@ func TestSettingsPerUser(t *testing.T) {
 	require.NoError(t, err)
 
 	list := func(caller *xconn.Session) map[string]string {
-		resp := caller.Call(common.ProcedureSettingsList).Execute()
+		resp := caller.Call(common.ProcedureSettingsList).Send()
 		require.NoError(t, resp.Err)
 		dict, err := resp.ArgDict(0)
 		require.NoError(t, err)
@@ -46,11 +46,11 @@ func TestSettingsPerUser(t *testing.T) {
 	}
 
 	require.Empty(t, list(alice))
-	require.NoError(t, alice.Call(common.ProcedureSettingsSave).Args("dock", "left").Execute().Err)
-	require.NoError(t, alice.Call(common.ProcedureSettingsSave).Args("dock", "right").Execute().Err)
-	require.NoError(t, alice.Call(common.ProcedureSettingsSave).Args("windows", "[]").Execute().Err)
+	require.NoError(t, alice.Call(common.ProcedureSettingsSave).Args("dock", "left").Send().Err)
+	require.NoError(t, alice.Call(common.ProcedureSettingsSave).Args("dock", "right").Send().Err)
+	require.NoError(t, alice.Call(common.ProcedureSettingsSave).Args("windows", "[]").Send().Err)
 	require.Equal(t, map[string]string{"dock": "right", "windows": "[]"}, list(alice))
 	require.Empty(t, list(bob))
 
-	require.Error(t, alice.Call(common.ProcedureSettingsSave).Args("dock").Execute().Err)
+	require.Error(t, alice.Call(common.ProcedureSettingsSave).Args("dock").Send().Err)
 }

@@ -24,7 +24,7 @@ func connectedMachinesDaemon(t *testing.T, result ...any) *xconn.Session {
 	require.NoError(t, backend.Register(common.ProcedureConnectedMachines,
 		func(_ context.Context, _ *xconn.Invocation) *xconn.Result {
 			return xconn.NewResult(result...)
-		}).Execute().Err)
+		}).Send().Err)
 	caller, err := xconn.ConnectInMemory(router, common.LocalRealm)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = caller.Close() })

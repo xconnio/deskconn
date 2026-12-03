@@ -42,7 +42,7 @@ func (c *testCloud) machineDirect(ctx context.Context) (stop func()) {
 	c.serveMachine(backend)
 	require.NoError(c.t, backend.Register(procedureTestPath, func(context.Context, *xconn.Invocation) *xconn.Result {
 		return xconn.NewResult(pathDirect)
-	}).ExecuteContext(ctx).Err)
+	}).SendContext(ctx).Err)
 
 	signaling, err := xconn.ConnectCryptosign(ctx, c.rawSocketURI, cloudMachineRealm, cloudMachineAuthID, c.machineKey)
 	require.NoError(c.t, err)
@@ -69,7 +69,7 @@ func TestMachineSessionFollowsTheDirectPath(t *testing.T) {
 	t.Cleanup(func() { _ = routed.Close() })
 	require.NoError(t, routed.Register(procedureTestPath, func(context.Context, *xconn.Invocation) *xconn.Result {
 		return xconn.NewResult(pathRouted)
-	}).ExecuteContext(ctx).Err)
+	}).SendContext(ctx).Err)
 
 	sessions := userd.NewClientSessions()
 	sessions.Login()
@@ -77,7 +77,7 @@ func TestMachineSessionFollowsTheDirectPath(t *testing.T) {
 	session, err := sessions.EnsureMachineSession(ctx, cloudMachineRealm, cloud.cfgDirectory)
 	require.NoError(t, err)
 	path := func() string {
-		return session.Call(procedureTestPath).ExecuteContext(ctx).ArgStringOr(0, "")
+		return session.Call(procedureTestPath).SendContext(ctx).ArgStringOr(0, "")
 	}
 	// Encrypted calls the CLI makes through the daemon: the machine keeps their keys by caller,
 	// whom each path is a different one of.
@@ -88,13 +88,13 @@ func TestMachineSessionFollowsTheDirectPath(t *testing.T) {
 	daemon, err := xconn.ConnectInMemory(local, common.LocalRealm)
 	require.NoError(t, err)
 	require.NoError(t, daemon.Register(common.ProcedureProxyFileOp,
-		userd.ProxyFileOpHandler(sessions, cloud.cfgDirectory)).ExecuteContext(ctx).Err)
+		userd.ProxyFileOpHandler(sessions, cloud.cfgDirectory)).SendContext(ctx).Err)
 	cli, err := xconn.ConnectInMemory(local, common.LocalRealm)
 	require.NoError(t, err)
 	requireEcho := func() {
 		t.Helper()
 		resp := cli.Call(common.ProcedureProxyFileOp).Args(cloudMachineRealm, procedureTestEcho, []byte("hi")).
-			ExecuteContext(ctx)
+			SendContext(ctx)
 		require.NoError(t, resp.Err)
 		require.Equal(t, "hi", string(resp.ArgBytesOr(0, nil)))
 	}
@@ -128,7 +128,7 @@ func TestMachineSessionFollowsTheDirectPath(t *testing.T) {
 		return ok && next != session && next.Connected()
 	}, 20*time.Second, 50*time.Millisecond, "losing the cloud session reconnects")
 	next, _ := sessions.SessionByRealm(cloudMachineRealm)
-	require.Equal(t, pathRouted, next.Call(procedureTestPath).ExecuteContext(ctx).ArgStringOr(0, ""))
+	require.Equal(t, pathRouted, next.Call(procedureTestPath).SendContext(ctx).ArgStringOr(0, ""))
 }
 
 // --mode routed, and the signaling of --mode direct and VPN, stay on the cloud connection

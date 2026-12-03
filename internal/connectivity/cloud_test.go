@@ -64,7 +64,7 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 		publication := service.Publish("add.machine").
 			Args("carol", "key3", "member").
 			Acknowledge(true).
-			ExecuteContext(ctx)
+			SendContext(ctx)
 		if publication.Err != nil {
 			return &api.Result{Err: publication.Err}
 		}
@@ -72,7 +72,7 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 			[]any{map[string]any{"authid": userAuthID, "authorized_keys": []any{"key1"}, "authrole": "owner",
 				"key_expires_at": map[string]any{"key1": keyExpiry}}},
 		)
-	}).ExecuteContext(ctx).Err)
+	}).SendContext(ctx).Err)
 	local, socket, localSession, err := app.StartAppLayer("local", filepath.Join(t.TempDir(), "app.sock"))
 	require.NoError(t, err)
 	defer local.Close()
@@ -81,7 +81,7 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 	require.NoError(t, localSession.Register("com.deskconn.echo", func(_ context.Context,
 		inv *api.Invocation) *api.Result {
 		return api.NewResult(inv.Args()...)
-	}).ExecuteContext(ctx).Err)
+	}).SendContext(ctx).Err)
 	bobPublic, bobPrivate, err := auth.GenerateCryptoSignKeyPair()
 	require.NoError(t, err)
 	require.NoError(t, localSession.Register("com.deskconn.stream", func(context.Context, *api.Invocation) *api.Result {
@@ -94,7 +94,7 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 			}
 		}()
 		return api.NewResult(nil, api.DuplexStream(endpoint))
-	}).ExecuteContext(ctx).Err)
+	}).SendContext(ctx).Err)
 	backendResults := make(chan error, 4)
 	connectionIDs := make(chan string, 2)
 	directory := t.TempDir()
@@ -156,19 +156,19 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	defer caller.Close()
 	require.Eventually(t, func() bool {
-		reply := caller.Call("com.deskconn.echo").Arg("cloud to app").ExecuteContext(ctx)
+		reply := caller.Call("com.deskconn.echo").Arg("cloud to app").SendContext(ctx)
 		return reply.Err == nil && reply.ArgStringOr(0, "") == "cloud to app"
 	}, 3*time.Second, time.Millisecond)
 	require.NoError(
 		t,
-		service.Publish("add.machine").Args("bob", bobPublic, "member").Acknowledge(true).ExecuteContext(ctx).Err,
+		service.Publish("add.machine").Args("bob", bobPublic, "member").Acknowledge(true).SendContext(ctx).Err,
 	)
 	require.Eventually(t, func() bool {
 		principals, err := app.ReadPrincipalsFromFile(principalsPath)
 		return err == nil && len(principals) == 3
 	}, time.Second, time.Millisecond)
 	checkStream := func(session *api.Session) {
-		reply := session.Call("com.deskconn.stream").ExecuteContext(ctx)
+		reply := session.Call("com.deskconn.stream").SendContext(ctx)
 		require.NoError(t, reply.Err)
 		stream, err := reply.ArgStream(1)
 		require.NoError(t, err)
@@ -190,7 +190,7 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 	}
 	direct, err := api.ConnectWebRTCContext(ctx, directConfig)
 	require.NoError(t, err)
-	require.NoError(t, direct.Call("com.deskconn.echo").Arg("direct").ExecuteContext(ctx).Err)
+	require.NoError(t, direct.Call("com.deskconn.echo").Arg("direct").SendContext(ctx).Err)
 	checkStream(direct.Session)
 	channel, err := direct.OpenChannel("vpn-control", nil)
 	require.NoError(t, err)
@@ -243,7 +243,7 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	defer managed.Close()
 	require.Eventually(t, func() bool { return managed.Path() == api.PathDirect }, 10*time.Second, 10*time.Millisecond)
-	require.NoError(t, managed.Call("com.deskconn.echo").Arg("managed").ExecuteContext(ctx).Err)
+	require.NoError(t, managed.Call("com.deskconn.echo").Arg("managed").SendContext(ctx).Err)
 	checkStream(managed)
 	require.NoError(t, managed.Close())
 	davePublic, davePrivate, err := auth.GenerateCryptoSignKeyPair()
@@ -251,7 +251,7 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 	expired := time.Now().Add(-time.Minute).Unix()
 	require.NoError(
 		t,
-		service.Publish("add.machine").Args("dave", davePublic, "member", expired).Acknowledge(true).ExecuteContext(ctx).Err,
+		service.Publish("add.machine").Args("dave", davePublic, "member", expired).Acknowledge(true).SendContext(ctx).Err,
 	)
 	require.Eventually(t, func() bool {
 		principals, err := app.ReadPrincipalsFromFile(principalsPath)
@@ -276,7 +276,7 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 		service.Publish("remove.machine").
 			Arg(map[string]any{"bob": []any{bobPublic}, "dave": []any{davePublic}}).
 			Acknowledge(true).
-			ExecuteContext(ctx).
+			SendContext(ctx).
 			Err,
 	)
 	require.Eventually(t, func() bool {
@@ -296,10 +296,10 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	defer reconnected.Close()
 	require.Eventually(t, func() bool {
-		reply := caller.Call("com.deskconn.echo").Arg("reconnected").ExecuteContext(ctx)
+		reply := caller.Call("com.deskconn.echo").Arg("reconnected").SendContext(ctx)
 		return reply.Err == nil && reply.ArgStringOr(0, "") == "reconnected"
 	}, 3*time.Second, time.Millisecond)
-	require.NoError(t, service.Publish("detach.machine").Acknowledge(true).ExecuteContext(ctx).Err)
+	require.NoError(t, service.Publish("detach.machine").Acknowledge(true).SendContext(ctx).Err)
 	require.Eventually(
 		t,
 		func() bool { _, err := os.Stat(credentialsPath); return os.IsNotExist(err) },
@@ -311,7 +311,7 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	defer reattached.Close()
 	require.Eventually(t, func() bool {
-		reply := caller.Call("com.deskconn.echo").Arg("reattached").ExecuteContext(ctx)
+		reply := caller.Call("com.deskconn.echo").Arg("reattached").SendContext(ctx)
 		return reply.Err == nil && reply.ArgStringOr(0, "") == "reattached"
 	}, 3*time.Second, time.Millisecond)
 	cloudRouter.RemoveRealm(deviceRealm)

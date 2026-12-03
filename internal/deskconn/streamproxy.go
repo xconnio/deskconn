@@ -25,7 +25,7 @@ func DialDaemonStreams(ctx context.Context, realm, directory string) (*DaemonStr
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrDaemonUnavailable, err)
 	}
-	result := session.Call(common.ProcedureProxyStream).Args(realm, "").ExecuteContext(ctx)
+	result := session.Call(common.ProcedureProxyStream).Args(realm, "").SendContext(ctx)
 	if result.Err != nil {
 		_ = session.Close()
 		return nil, fmt.Errorf("probe local daemon RPC %s for realm %q: %w", common.ProcedureProxyStream, realm, result.Err)

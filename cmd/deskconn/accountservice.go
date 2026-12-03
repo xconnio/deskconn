@@ -96,7 +96,7 @@ type cliLogin struct {
 
 func startCLILogin(ctx context.Context, session *xconn.Session, publicKey, hostname, purpose string) (cliLogin, error) {
 	callResp := session.Call(procedureCLILoginStart).Args(publicKey, hostname).Kwarg("purpose", purpose).
-		ExecuteContext(ctx)
+		SendContext(ctx)
 	if callResp.Err != nil {
 		return cliLogin{}, fmt.Errorf("failed to start login: %w", callResp.Err)
 	}
@@ -126,7 +126,7 @@ func pollCLILogin(ctx context.Context, session *xconn.Session, login cliLogin) (
 		case <-time.After(login.interval):
 		}
 
-		callResp := session.Call(procedureCLILoginPoll).Args(login.deviceCode).ExecuteContext(ctx)
+		callResp := session.Call(procedureCLILoginPoll).Args(login.deviceCode).SendContext(ctx)
 		if callResp.Err != nil {
 			// The account service restarting: the login stays pending meanwhile. Other errors
 			// won't go away by asking again.
@@ -168,7 +168,7 @@ func pollCLILogin(ctx context.Context, session *xconn.Session, login cliLogin) (
 }
 
 func accountServiceName(session *xconn.Session) (string, error) {
-	callResp := session.Call(procedureAccountGet).Execute()
+	callResp := session.Call(procedureAccountGet).Send()
 	if callResp.Err != nil {
 		return "", callResp.Err
 	}
@@ -184,11 +184,11 @@ func accountServiceName(session *xconn.Session) (string, error) {
 }
 
 func accountServiceLogout(session *xconn.Session, publicKey string) error {
-	return session.Call(procedurePrincipalDelete).Arg(publicKey).Execute().Err
+	return session.Call(procedurePrincipalDelete).Arg(publicKey).Send().Err
 }
 
 func accountServiceMachines(session *xconn.Session) ([]common.Machine, error) {
-	callResp := session.Call(procedureDesktopList).Execute()
+	callResp := session.Call(procedureDesktopList).Send()
 	if callResp.Err != nil {
 		return []common.Machine{}, callResp.Err
 	}
@@ -206,7 +206,7 @@ func accountServiceMachines(session *xconn.Session) ([]common.Machine, error) {
 }
 
 func accountServiceAttach(session *xconn.Session, machineID, publicKey, name string) (string, error) {
-	callResp := session.Call(procedureDesktopAttach).Args(machineID, publicKey, name).Execute()
+	callResp := session.Call(procedureDesktopAttach).Args(machineID, publicKey, name).Send()
 	if callResp.Err != nil {
 		return "", callResp.Err
 	}
@@ -218,5 +218,5 @@ func accountServiceAttach(session *xconn.Session, machineID, publicKey, name str
 }
 
 func accountServiceDetach(session *xconn.Session, machineID string) error {
-	return session.Call(procedureDesktopDetach).Args(machineID).Execute().Err
+	return session.Call(procedureDesktopDetach).Args(machineID).Send().Err
 }

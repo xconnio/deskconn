@@ -29,7 +29,7 @@ const (
 // holdStream opens a stream that echoes what it's sent until either end closes it, like a shell.
 func holdStream(ctx context.Context, t *testing.T, session *api.Session) io.ReadWriteCloser {
 	t.Helper()
-	reply := session.Call("com.deskconn.hold").ExecuteContext(ctx)
+	reply := session.Call("com.deskconn.hold").SendContext(ctx)
 	require.NoError(t, reply.Err)
 	stream, err := reply.ArgStream(1)
 	require.NoError(t, err)
@@ -86,7 +86,7 @@ func TestRevokedUserIsCutOff(t *testing.T) {
 		return api.NewResult([]any{map[string]any{
 			"authid": revokedUser, "authorized_keys": []any{bobPublic}, "authrole": roleMember,
 		}})
-	}).ExecuteContext(ctx).Err)
+	}).SendContext(ctx).Err)
 
 	directory := t.TempDir()
 	access, err := app.OpenAccess(filepath.Join(directory, "revoked-access.json"))
@@ -99,7 +99,7 @@ func TestRevokedUserIsCutOff(t *testing.T) {
 	require.NoError(t, localSession.Register("com.deskconn.echo", func(_ context.Context,
 		inv *api.Invocation) *api.Result {
 		return api.NewResult(inv.Args()...)
-	}).ExecuteContext(ctx).Err)
+	}).SendContext(ctx).Err)
 	require.NoError(t, localSession.Register("com.deskconn.hold", func(context.Context, *api.Invocation) *api.Result {
 		endpoint, worker := net.Pipe()
 		go func() {
@@ -107,7 +107,7 @@ func TestRevokedUserIsCutOff(t *testing.T) {
 			_, _ = io.Copy(worker, worker)
 		}()
 		return api.NewResult(nil, api.DuplexStream(endpoint))
-	}).ExecuteContext(ctx).Err)
+	}).SendContext(ctx).Err)
 
 	public, private, err := auth.GenerateCryptoSignKeyPair()
 	require.NoError(t, err)
@@ -155,7 +155,7 @@ func TestRevokedUserIsCutOff(t *testing.T) {
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = session.Close() })
 		require.Eventually(t, func() bool {
-			return session.Call("com.deskconn.echo").Arg("hi").ExecuteContext(ctx).Err == nil
+			return session.Call("com.deskconn.echo").Arg("hi").SendContext(ctx).Err == nil
 		}, 5*time.Second, time.Millisecond)
 		return session
 	}
@@ -198,7 +198,7 @@ func TestRevokedUserIsCutOff(t *testing.T) {
 		followed <- err
 	})
 	require.NoError(t, service.Publish("revoke.machine").Args(revokedUser, revokedOwned).Acknowledge(true).
-		ExecuteContext(ctx).Err)
+		SendContext(ctx).Err)
 	select {
 	case err := <-followed:
 		require.NoError(t, err, "Bob's sessions outlast what follows the revocation")
@@ -208,20 +208,20 @@ func TestRevokedUserIsCutOff(t *testing.T) {
 
 	requireEnds(t, bobRoutedStream, "Bob's stream through the Hub")
 	requireEnds(t, bobDirectStream, "Bob's direct stream")
-	require.Error(t, bobRouted.Call("com.deskconn.echo").Arg("hi").ExecuteContext(ctx).Err,
+	require.Error(t, bobRouted.Call("com.deskconn.echo").Arg("hi").SendContext(ctx).Err,
 		"what Bob sends through the Hub, over his connection from before, is refused")
-	require.Error(t, bobDirect.Call("com.deskconn.echo").Arg("hi").ExecuteContext(ctx).Err,
+	require.Error(t, bobDirect.Call("com.deskconn.echo").Arg("hi").SendContext(ctx).Err,
 		"nor over his direct one, back on the Hub")
 	// A new connection gets him nowhere either: this Hub lets anyone in, but the machine
 	// neither lets him connect directly nor serves him.
 	again, err := connectDirect()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = again.Close() })
-	require.Error(t, again.Call("com.deskconn.echo").Arg("hi").ExecuteContext(ctx).Err)
+	require.Error(t, again.Call("com.deskconn.echo").Arg("hi").SendContext(ctx).Err)
 	time.Sleep(time.Second)
 	require.Equal(t, api.PathRouted, again.Path(), "Bob can't connect directly again")
 	require.False(t, access.Allowed(revokedOwned), "nor can his own machine")
 
 	requireEcho(t, carolStream)
-	require.NoError(t, carol.Call("com.deskconn.echo").Arg("hi").ExecuteContext(ctx).Err)
+	require.NoError(t, carol.Call("com.deskconn.echo").Arg("hi").SendContext(ctx).Err)
 }

@@ -218,7 +218,7 @@ func (c *capabilities) sync() error {
 		if _, ok := c.regs[uri]; ok {
 			continue
 		}
-		resp := c.session.Register(uri, handler).Invoke(protocol.InvokeLast).Execute()
+		resp := c.session.Register(uri, handler).Invoke(protocol.InvokeLast).Send()
 		if resp.Err != nil {
 			return resp.Err
 		}
@@ -411,7 +411,7 @@ func (c *capabilities) save() error {
 // serving. c must be locked.
 func (c *capabilities) publish() {
 	c.notify()
-	if resp := c.session.Publish(common.TopicCapabilitiesChanged).Args(c.list()).Execute(); resp.Err != nil {
+	if resp := c.session.Publish(common.TopicCapabilitiesChanged).Args(c.list()).Send(); resp.Err != nil {
 		log.Printf("capabilities: failed to publish change: %v", resp.Err)
 	}
 }

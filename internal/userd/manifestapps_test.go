@@ -66,7 +66,7 @@ func setupManager(t *testing.T) (*xconn.Session, *xconn.Session) {
 
 func registerManifest(caller *xconn.Session, files map[string]string) *xconn.Result {
 	payload, _ := json.Marshal(files)
-	resp := caller.Call(common.ProcedureManifestRegister).Args(payload).Execute()
+	resp := caller.Call(common.ProcedureManifestRegister).Args(payload).Send()
 	return resp
 }
 
@@ -90,7 +90,7 @@ type listedApp struct {
 func findApp(t *testing.T, caller *xconn.Session, id string) *listedApp {
 	t.Helper()
 	var apps []listedApp
-	decode(t, caller.Call(common.ProcedureCapabilitiesList).Execute(), &apps)
+	decode(t, caller.Call(common.ProcedureCapabilitiesList).Send(), &apps)
 	for _, a := range apps {
 		if a.ID == id {
 			return &a
@@ -124,7 +124,7 @@ func TestManifestApp(t *testing.T) {
 			} `json:"layout"`
 		} `json:"screens"`
 	}
-	decode(t, caller.Call(common.ProcedureManifestGet).Args(id).Execute(), &resolved)
+	decode(t, caller.Call(common.ProcedureManifestGet).Args(id).Send(), &resolved)
 	children := resolved.Screens["home"].Layout.Children
 	require.Len(t, children, 2)
 
@@ -137,20 +137,20 @@ func TestManifestApp(t *testing.T) {
 	// Icons stay as the app names them; clients fetch its own PNG files one at a time.
 	require.Equal(t, map[string]any{"on": "icons/light-on.png", "off": "icons/light-off.png"}, light["icon"])
 	require.Equal(t, "https://example.com/icons/ping.png", children[0]["icon"])
-	icon := caller.Call(common.ProcedureManifestFile).Args(id, "icons/light-off.png").Execute()
+	icon := caller.Call(common.ProcedureManifestFile).Args(id, "icons/light-off.png").Send()
 	require.NoError(t, icon.Err)
 	require.Equal(t, testPNG(t), icon.Args[0])
 	for _, name := range []string{"icons/missing.png", "screens/home.yaml", "../example/icons/app.png"} {
-		require.ErrorContains(t, caller.Call(common.ProcedureManifestFile).Args(id, name).Execute().Err,
+		require.ErrorContains(t, caller.Call(common.ProcedureManifestFile).Args(id, name).Send().Err,
 			"example has no PNG file "+name)
 	}
 
 	// Disabled apps can't be fetched, nor their files.
-	require.NoError(t, caller.Call(common.ProcedureCapabilitiesSet).Args(id, false).Execute().Err)
-	require.ErrorContains(t, caller.Call(common.ProcedureManifestGet).Args(id).Execute().Err, "disabled")
-	require.ErrorContains(t, caller.Call(common.ProcedureManifestFile).Args(id, "icons/app.png").Execute().Err,
+	require.NoError(t, caller.Call(common.ProcedureCapabilitiesSet).Args(id, false).Send().Err)
+	require.ErrorContains(t, caller.Call(common.ProcedureManifestGet).Args(id).Send().Err, "disabled")
+	require.ErrorContains(t, caller.Call(common.ProcedureManifestFile).Args(id, "icons/app.png").Send().Err,
 		"disabled")
-	require.NoError(t, caller.Call(common.ProcedureCapabilitiesSet).Args(id, true).Execute().Err)
+	require.NoError(t, caller.Call(common.ProcedureCapabilitiesSet).Args(id, true).Send().Err)
 
 	// Re-registering replaces the app. A draft screen nothing includes yet can name a PNG
 	// file, which is sent but not kept.
@@ -158,24 +158,24 @@ func TestManifestApp(t *testing.T) {
 	files["screens/draft.yaml"] = "id: draft\nchildren:\n  - icon: icons/draft.png\n"
 	files["icons/draft.png"] = files["icons/app.png"]
 	require.NoError(t, registerManifest(caller, files).Err)
-	require.ErrorContains(t, caller.Call(common.ProcedureManifestFile).Args(id, "icons/draft.png").Execute().Err,
+	require.ErrorContains(t, caller.Call(common.ProcedureManifestFile).Args(id, "icons/draft.png").Send().Err,
 		"example has no PNG file icons/draft.png")
 	require.NoFileExists(t, filepath.Join(cfgDirectory, "manifests", id, "icons", "draft.png"))
 
 	// The app survives a restart, its PNG files stored as images.
 	callee2, caller2 := setupManager(t)
 	require.NoError(t, userd.NewDeskconn(false, cfgDirectory).Register(callee2))
-	require.NoError(t, caller2.Call(common.ProcedureManifestGet).Args(id).Execute().Err)
-	icon = caller2.Call(common.ProcedureManifestFile).Args(id, "icons/app.png").Execute()
+	require.NoError(t, caller2.Call(common.ProcedureManifestGet).Args(id).Send().Err)
+	icon = caller2.Call(common.ProcedureManifestFile).Args(id, "icons/app.png").Send()
 	require.NoError(t, icon.Err)
 	require.Equal(t, testPNG(t), icon.Args[0])
 	stored, err := os.ReadFile(filepath.Join(cfgDirectory, "manifests", id, "icons", "app.png"))
 	require.NoError(t, err)
 	require.True(t, bytes.HasPrefix(stored, []byte("\x89PNG")))
 
-	require.NoError(t, caller.Call(common.ProcedureManifestUnregister).Args(id).Execute().Err)
+	require.NoError(t, caller.Call(common.ProcedureManifestUnregister).Args(id).Send().Err)
 	require.Nil(t, findApp(t, caller, id))
-	require.ErrorContains(t, caller.Call(common.ProcedureManifestGet).Args(id).Execute().Err, "not found")
+	require.ErrorContains(t, caller.Call(common.ProcedureManifestGet).Args(id).Send().Err, "not found")
 	require.NoDirExists(t, filepath.Join(cfgDirectory, "manifests", id))
 }
 
@@ -348,7 +348,7 @@ func TestCapabilitiesWatch(t *testing.T) {
 			var apps []listedApp
 			_ = json.Unmarshal(data, &apps)
 			updates <- apps
-		}).ExecuteContext(ctx)
+		}).SendContext(ctx)
 	}()
 	next := func() []listedApp {
 		t.Helper()
@@ -374,7 +374,7 @@ func TestCapabilitiesWatch(t *testing.T) {
 	require.NoError(t, registerManifest(caller, readManifest(t)).Err)
 	require.True(t, has(next(), "example").Enabled)
 
-	require.NoError(t, caller.Call(common.ProcedureCapabilitiesSet).Args("example", false).Execute().Err)
+	require.NoError(t, caller.Call(common.ProcedureCapabilitiesSet).Args("example", false).Send().Err)
 	require.False(t, has(next(), "example").Enabled)
 
 	cancel()
@@ -396,6 +396,6 @@ func TestManifestAppNeedsManager(t *testing.T) {
 	member, err := connectAs(router, common.LocalRealm, "bob", "user:member")
 	require.NoError(t, err)
 	require.ErrorContains(t, registerManifest(member, readManifest(t)).Err, common.ErrNotAuthorized)
-	require.ErrorContains(t, member.Call(common.ProcedureManifestUnregister).Args("example").Execute().Err,
+	require.ErrorContains(t, member.Call(common.ProcedureManifestUnregister).Args("example").Send().Err,
 		common.ErrNotAuthorized)
 }

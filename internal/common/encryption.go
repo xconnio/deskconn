@@ -119,7 +119,7 @@ func ClientKeyExchangeWith(session *xconn.Session, procedure string) (*SessionKe
 		return nil, err
 	}
 
-	keyResp := session.Call(procedure).Args(publicKey).Execute()
+	keyResp := session.Call(procedure).Args(publicKey).Send()
 	if keyResp.Err != nil {
 		return nil, keyResp.Err
 	}
@@ -145,7 +145,7 @@ func EncryptedCall(session *xconn.Session, procedure string, payload []byte, enc
 		return nil, err
 	}
 
-	opResp := session.Call(procedure).Args(encrypted).Execute()
+	opResp := session.Call(procedure).Args(encrypted).Send()
 	if opResp.Err != nil {
 		return nil, opResp.Err
 	}

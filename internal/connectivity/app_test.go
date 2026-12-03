@@ -51,12 +51,12 @@ func TestBridgeIdentityPayloadAndCleanup(t *testing.T) {
 	}
 	require.NoError(t, backend.Register("test.echo", func(_ context.Context, inv *api.Invocation) *api.Result {
 		return &api.Result{Args: []any{inv.CallerAuthID(), inv.CallerAuthRole(), inv.Args()}, Kwargs: inv.Kwargs()}
-	}).Execute().Err)
+	}).Send().Err)
 	require.NoError(t, backend.Register("test.fail", func(_ context.Context, _ *api.Invocation) *api.Result {
 		return &api.Result{
 			Err: &api.Error{URI: "test.failure", Args: []any{"reason"}, Kwargs: map[string]any{"code": int64(7)}},
 		}
-	}).Execute().Err)
+	}).Send().Err)
 	bridge, err := app.NewBridge(
 		ctx,
 		gateway,
@@ -70,7 +70,7 @@ func TestBridgeIdentityPayloadAndCleanup(t *testing.T) {
 	caller, err := api.NewSession(base, base.Serializer())
 	require.NoError(t, err)
 	defer caller.Close()
-	result := caller.Call("test.echo").Arg([]byte{0, 255}).Kwarg("value", "ok").ExecuteContext(ctx)
+	result := caller.Call("test.echo").Arg([]byte{0, 255}).Kwarg("value", "ok").SendContext(ctx)
 	require.NoError(t, result.Err)
 	require.Equal(t, "alice", result.ArgStringOr(0, ""))
 	require.Equal(t, "trusted", result.ArgStringOr(1, ""))
@@ -87,7 +87,7 @@ func TestBridgeIdentityPayloadAndCleanup(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("caller session not created")
 	}
-	result = caller.Call("test.fail").ExecuteContext(ctx)
+	result = caller.Call("test.fail").SendContext(ctx)
 	var failure *api.Error
 	require.ErrorAs(t, result.Err, &failure)
 	require.Equal(t, "test.failure", failure.URI)
@@ -106,10 +106,10 @@ func TestBridgeIdentityPayloadAndCleanup(t *testing.T) {
 			return api.NewResultError("test.read_failed", readErr.Error())
 		}
 		return api.NewResult(inv.CallerAuthID(), api.ReadStream(io.NopCloser(bytes.NewReader(body))))
-	}).ExecuteContext(ctx).Err)
+	}).SendContext(ctx).Err)
 	payload := bytes.Repeat([]byte{0, 255, 3, 128}, 256*1024)
 	result = caller.Call("test.transfer").Arg("report.bin").
-		Arg(api.ReadStream(io.NopCloser(bytes.NewReader(payload)))).ExecuteContext(ctx)
+		Arg(api.ReadStream(io.NopCloser(bytes.NewReader(payload)))).SendContext(ctx)
 	require.NoError(t, result.Err)
 	require.Equal(t, "alice", result.ArgStringOr(0, ""))
 	stream, err := result.ArgStream(1)
@@ -127,10 +127,10 @@ func TestBridgeIdentityPayloadAndCleanup(t *testing.T) {
 		<-ctx.Done()
 		close(interrupted)
 		return api.NewResult()
-	}).ExecuteContext(ctx).Err)
+	}).SendContext(ctx).Err)
 	callContext, cancelCall := context.WithCancel(ctx)
 	completed := make(chan *api.Result, 1)
-	go func() { completed <- caller.Call("test.wait").ExecuteContext(callContext) }()
+	go func() { completed <- caller.Call("test.wait").SendContext(callContext) }()
 	select {
 	case <-started:
 	case <-ctx.Done():

@@ -181,7 +181,7 @@ func runAttached(
 		}
 		for _, authID := range authIDs {
 			for _, session := range []*api.Session{local, app.Session} {
-				if killed := session.Call(procedureKillByAuthID).Arg(authID).ExecuteContext(ctx); killed.Err != nil {
+				if killed := session.Call(procedureKillByAuthID).Arg(authID).SendContext(ctx); killed.Err != nil {
 					log.Printf("end the sessions of %s, whose access changed: %v", authID, killed.Err)
 				}
 			}
@@ -314,7 +314,7 @@ func cloudCycle(
 				}
 				cancel()
 			}
-		}).ExecuteContext(initialization)
+		}).SendContext(initialization)
 		if subscription.Err != nil && (item.kind == cloudEventRevoke || item.kind == cloudEventRole) {
 			// A Hub that doesn't allow it yet: the changes then apply on reconnecting.
 			log.Printf("follow access changes (%s): %v", item.kind, subscription.Err)
@@ -325,7 +325,7 @@ func cloudCycle(
 		}
 		defer func() { _ = subscription.Unsubscribe() }()
 	}
-	result := cloud.Call(config.ProcedureListKeys).ExecuteContext(initialization)
+	result := cloud.Call(config.ProcedureListKeys).SendContext(initialization)
 	if result.Err != nil {
 		return false, result.Err
 	}

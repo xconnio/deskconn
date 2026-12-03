@@ -75,7 +75,7 @@ func runLogin(cfgDirectory string, noBrowser bool) error {
 	if err != nil {
 		log.Fatal(err)
 	}
-	return session.Call(common.ProcedureLogin).Execute().Err
+	return session.Call(common.ProcedureLogin).Send().Err
 }
 
 // runLogout signs out and tells the local daemon.
@@ -87,7 +87,7 @@ func runLogout(cfgDirectory string) error {
 	if err != nil {
 		log.Fatal(err)
 	}
-	return session.Call(common.ProcedureLogout).Execute().Err
+	return session.Call(common.ProcedureLogout).Send().Err
 }
 
 func whoami(cfgDirectory string) error {

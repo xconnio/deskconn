@@ -102,7 +102,7 @@ func disconnectRemovedMachine(cfgDirectory, name string) {
 	}
 	defer func() { _ = session.Leave() }()
 	kwargs := map[string]any{common.DisconnectKwargRealm: common.StandaloneMachineRealm(name)}
-	if err := session.Call(common.ProcedureDisconnect).Kwargs(kwargs).ExecuteContext(ctx).Err; err != nil {
+	if err := session.Call(common.ProcedureDisconnect).Kwargs(kwargs).SendContext(ctx).Err; err != nil {
 		fmt.Fprintf(os.Stderr, "warning: the local daemon may still be connected to %s: %v\n", name, err)
 	}
 }

@@ -157,7 +157,7 @@ func TestShellSetupKeepsRPCStreamAlive(t *testing.T) {
 	defer peer.Close()
 	require.NoError(t, backend.Register("test.shell", func(context.Context, *xconn.Invocation) *xconn.Result {
 		return xconn.NewResult(nil, xconn.DuplexStream(endpoint))
-	}).ExecuteContext(t.Context()).Err)
+	}).SendContext(t.Context()).Err)
 	ctx, finish, cancel := deskconn.ShellSetupContext(t.Context(), 100*time.Millisecond)
 	defer cancel()
 	stream, err := common.OpenRPCStream(ctx, caller, "test.shell", false)
