@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: xconnio/xconn
-          ref: 2386ce960c6d8b255d00d3d1bbbe90570e97f8bd
+          ref: 48ef5cc244d9d8242a20be61431104d59598e2ea
           path: xconn-source
           persist-credentials: false
 

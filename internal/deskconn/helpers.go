@@ -120,12 +120,17 @@ func Logout(cfgDirectory string) error {
 }
 
 func ConnectCloudRealm(cfgDirectory string) (*xconn.Session, error) {
+	return ConnectCloudRealmContext(context.Background(), cfgDirectory)
+}
+
+// ConnectCloudRealmContext is ConnectCloudRealm, given up when ctx ends.
+func ConnectCloudRealmContext(ctx context.Context, cfgDirectory string) (*xconn.Session, error) {
 	authid, privKey, err := common.ReadCredentials(cfgDirectory)
 	if err != nil {
 		return nil, err
 	}
 
-	return ConnectCloudCryptosign(context.Background(), authid, privKey)
+	return ConnectCloudCryptosign(ctx, authid, privKey)
 }
 
 func ConnectCloudCryptosign(ctx context.Context, authid, privKey string) (*xconn.Session, error) {

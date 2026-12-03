@@ -10,10 +10,12 @@ owns one side of that.
 | `cmd/deskconn`          | CLI parsing, user-facing output, and starting the daemons, installs and updates   |
 | `cmd/deskconn/top`      | The `desk top` terminal UI                                                        |
 | `internal/deskconn`     | Client operations the CLI runs against a machine: shell, files, mounts, ports, VPN, agents, logs, and choosing how to reach the machine |
-| `internal/userd`        | The machine side of every feature: the handlers the user daemon serves            |
+| `internal/userd`        | The user daemon: the handlers it serves, and the machine side of the features without a package of their own |
 | `internal/terminal`     | Persistent terminal sessions: the workers that own their shells, and the terminal emulator that restores their screens |
 | `internal/agent`        | Finding the Claude Code and Codex sessions on this machine                        |
 | `internal/thumbnail`    | Image, video and PDF thumbnails                                                   |
+| `internal/notify`       | Notifications: showing one on this machine's desktop, per platform                |
+| `internal/share`        | Shares through share.deskconn.com: links and keys, making one, and the machine's store and serving of them |
 | `internal/rootd`        | Privileged operations: TUN devices, routes, DNS and firewall for the VPN          |
 | `internal/vpnhelper`    | The client and protocol of rootd's socket, used by the CLI, the daemon and rootd  |
 | `internal/vpnwin`       | What the VPN client needs from Windows: the Wintun device, routes and DNS          |
@@ -33,8 +35,10 @@ DeskConn Hub don't import each other.
   as a procedure name or a message type, goes in `internal/common`. `internal/deskconn` never
   imports `internal/userd`; `internal/userd` uses `internal/deskconn` only where the daemon makes
   a client's request to another machine on the CLI's behalf (uploads, in `uploadproxy.go`).
-- `internal/terminal` is imported by `internal/userd`, which serves its sessions, and by
-  `internal/deskconn`, for the emulator that tracks what a session left set on the local terminal.
+- A feature's package (`internal/notify`, `internal/share`, `internal/terminal`, `internal/agent`)
+  imports only `internal/common`, never `internal/userd`, `internal/deskconn` or another
+  feature's package. What it needs of the daemon is passed in, as functions or a small struct
+  of them (`share.Host`), not imported.
 - `appkit` only re-exports from internal packages; its exported names are public API, so keep them
   compatible.
 
@@ -49,8 +53,10 @@ DeskConn Hub don't import each other.
   machine use `deskconn.ConnectMachineSession` with the mode `deskconn.DefaultMode` resolves
   rather than connecting in the command. Logic that can be tested without a terminal belongs in
   the package it serves.
-- Files of a feature share a prefix (`shell*.go`, `file*.go`, `mount*.go`, `portstream*.go`,
-  `iptunnel*.go`, `agent*.go`, `terminal*.go`) and platform variants use build suffixes
+- In the side packages, a feature's files share a prefix (`shell*.go`, `file*.go`, `mount*.go`,
+  `portstream*.go`, `iptunnel*.go`, `agent*.go`, `terminal*.go`). In a feature's own package,
+  files are named for what they do (`share/store.go`, `share/serve.go`) and names don't repeat
+  the package's (`share.Store`, not `share.ShareStore`). Platform variants use build suffixes
   (`_linux.go`, `_darwin.go`, `_windows.go`, `_unix.go`).
 - Procedure names, roles, permissions, config paths and wire formats are shared with machines,
   apps and the Hub running other versions. Moving code must not change them.
@@ -60,30 +66,39 @@ DeskConn Hub don't import each other.
 
 ## Features
 
-Each feature is files in the packages of each side, not a package of its own:
+A feature's logic is a package of its own in `internal/`, named for the feature. The packages
+on either side only connect it:
 
-| Feature                | `cmd/deskconn`                          | `internal/deskconn`                                                        | `internal/userd`                                                    | Also                    |
+| Where                                | What                                                                     |
+|--------------------------------------|--------------------------------------------------------------------------|
+| `internal/<feature>`                 | The feature: its rules, state, protocol logic and tests                  |
+| `internal/common/<feature>.go`       | Its procedure names, roles and wire types: what client, machine, apps and the Hub agree on |
+| `internal/userd/<feature>.go`        | The daemon's handlers: decrypt, check the caller's role, call the package, encrypt the answer |
+| `internal/deskconn/<feature>.go`     | The client: resolve and connect to the machine, call the package and the procedures |
+| `internal/connectivity/<feature>.go` | Only if the feature changes what a role may call, or serves on the local socket |
+| `cmd/deskconn/<feature>.go`          | Flags and output                                                         |
+
+`internal/notify` and `internal/share` are laid out this way, and so is a new feature: start with
+its package. Shell sessions are `internal/terminal`, and agents `internal/agent`. The older
+features below still live as files in the side packages; move one into a package of its own
+when it's next reworked, in a commit of its own.
+
+| Feature                | `cmd/deskconn`                          | `internal/deskconn`                                                        | `internal/userd`                                                    | Package                 |
 |------------------------|-----------------------------------------|----------------------------------------------------------------------------|---------------------------------------------------------------------|-------------------------|
+| Notifications          | `notify.go`                             | `notify.go`                                                                | `notify.go`                                                         | `internal/notify`       |
+| Shares                 | `share.go`                              | `share.go`                                                                 | `share.go`                                                          | `internal/share`        |
 | Shell                  | `shell.go`, `shellsession.go`           | `shellclient.go`, `shell_*.go`, `terminalclient.go`, `terminalattach.go`   | `shell*.go`, `terminalstream.go`                                    | `internal/terminal`     |
-| Files and FUSE mounts  | `file.go`, `mount*.go`                  | `file*.go`, `machinepath.go`, `mount*.go`                                  | `file*.go`, `mountfs*.go`, `remotepath.go`, `thumbcache.go`, `uploadproxy.go` | `internal/thumbnail`    |
+| Agents                 | `agent.go`                              | `agent*.go`, `bundle.go`                                                   | `agent*.go`, `bundle.go`                                            | `internal/agent`        |
+| Files and FUSE mounts  | `file.go`, `mount*.go`                  | `file*.go`, `machinepath.go`, `mount*.go`                                  | `file*.go`, `mountfs*.go`, `remotepath.go`, `thumbcache.go`, `uploadproxy.go` | `internal/thumbnail` (thumbnails only) |
 | Port forwarding        | `port.go`                               | `portstreamclient.go`                                                      | `portstream.go`                                                     |                         |
 | VPN                    | `vpn*.go`, `rootd.go`                   | `iptunnel*.go`, `dnsroute.go`, `rootd.go`                                  | `iptunnel*.go`, `datagram.go`                                       | `internal/rootd`, `internal/vpnhelper`, `internal/vpnwin` |
-| Agents                 | `agent.go`                              | `agent*.go`, `bundle.go`                                                   | `agent*.go`, `bundle.go`                                            | `internal/agent`        |
 | Application management | `app.go`                                | `machine.go` (`CallMachine`)                                               | `capabilities.go`, `manifestapps.go`, `externalapps.go`, `apps*.go` |                         |
-| Shares                 | `share.go`                              | `share.go`                                                                 | `share.go`                                                          | deskconn-share          |
 | Machines               | `machine.go`, `standalone.go`           | `machine*.go`, `standalone.go`, `helpers.go`, `format.go`                  | `machineinfo.go`, `info.go`, `battery.go`, `swap_*.go`              |                         |
 
-Their wire types, procedure names and stream messages are in `internal/common`, in a file of
-the feature's name.
-
-A feature isn't split into a package of its own: on the machine side, every feature is a
-handler of `userd.Deskconn`, registered together and sharing its key exchange, stream dispatch
-and session state; on the client side, every feature connects through the same machine session
-and mode. A package per feature would have to export that shared state or wrap it in
-interfaces, without making a feature easier to find than its file prefix does. Code shared
-across features and both sides got packages of its own instead: `internal/terminal`,
-`internal/agent`, `internal/thumbnail` and `internal/vpnhelper`. Extract another only for code
-like that.
+A feature's tests sit in its package and test it directly; the side packages' tests check only
+their wiring (roles, encryption, registration). What every feature shares stays in the side
+packages: the daemon's key exchange, stream dispatch and session state in `internal/userd`, and
+the machine session and mode in `internal/deskconn`. Don't copy those into a feature's package.
 
 ## Building and testing
 

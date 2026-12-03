@@ -45,6 +45,8 @@ type FSResponse struct {
 	OK      bool                    `json:"ok"`
 	Err     string                  `json:"error,omitempty"`
 	Entries []TransferManifestEntry `json:"entries,omitempty"`
+	// Size is a share read's file size now: a folder's listing may be out of date.
+	Size int64 `json:"size,omitempty"`
 }
 
 // TransferManifestEntry describes one file or directory within a transfer,
