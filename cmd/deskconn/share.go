@@ -63,7 +63,8 @@ func registerShareCommands(app *kingpin.Application) *shareCommands {
 	cmds.ls = shareCmd.Command("ls", "List your shares")
 
 	cmds.revoke = shareCmd.Command("revoke", "Revoke a share: its link stops working")
-	cmds.revokeID = cmds.revoke.Arg("id", "Share ID, as desk share ls lists it").Required().String()
+	cmds.revokeID = cmds.revoke.Arg("id", "Share ID, as desk share ls lists it (after --, if it starts with -)").
+		Required().String()
 	return cmds
 }
 

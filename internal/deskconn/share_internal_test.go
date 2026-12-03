@@ -1,7 +1,9 @@
 package deskconn
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/xconnio/deskconn/internal/common"
+	"github.com/xconnio/xconn/bindings/go"
 )
 
 func TestShareCreateKwargs(t *testing.T) {
@@ -70,4 +73,23 @@ func TestShareMachineIsThisOne(t *testing.T) {
 	realm, id, err := shareMachine(dir, "")
 	require.NoError(t, err)
 	require.Equal(t, []string{"realm-1", "machine-1"}, []string{realm, id})
+}
+
+// Links go to the share site the share service names, so staging and tests get their own.
+func TestShareSiteURL(t *testing.T) {
+	answer := []any{map[string]any{"id": "x", "share_url": "https://share.staging.example/"}}
+	require.Equal(t, "https://share.staging.example", shareSiteURL(answer))
+	require.Equal(t, common.ShareURL, shareSiteURL([]any{map[string]any{"id": "x"}}))
+	require.Equal(t, common.ShareURL, shareSiteURL(nil))
+	require.Equal(t, "https://share.staging.example/s/abc", common.NamedShareLink("https://share.staging.example", "abc"))
+}
+
+// A failed share.create takes the share back off the machine only when the service refused it.
+func TestShareRefused(t *testing.T) {
+	require.True(t, shareRefused(&xconn.Error{URI: "io.xconn.error.share_limit"}))
+	require.True(t, shareRefused(fmt.Errorf("create: %w", &xconn.Error{URI: "wamp.error.no_such_procedure"})))
+	require.False(t, shareRefused(&xconn.Error{URI: "wamp.error.timeout"}))
+	require.False(t, shareRefused(&xconn.Error{URI: "wamp.error.canceled"}))
+	require.False(t, shareRefused(context.DeadlineExceeded))
+	require.False(t, shareRefused(fmt.Errorf("connection closed")))
 }

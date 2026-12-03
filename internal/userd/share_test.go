@@ -1,11 +1,14 @@
 package userd_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"image"
+	imagepng "image/png"
 	"net"
 	"os"
 	"path/filepath"
@@ -336,6 +339,11 @@ func TestPublicFileShare(t *testing.T) {
 		_, err = (&downloader{session: late, contentKey: keys.ContentKey}).open(t, id)
 		return err != nil && err.Error() == common.ErrShareNotFound
 	}, 5*time.Second, 50*time.Millisecond)
+	// A stream opened before is closed too: a download under way stops.
+	_ = opened.conn.SetDeadline(time.Now().Add(5 * time.Second))
+	_ = common.WriteEncryptedMsg(opened.conn, common.FSRequest{Op: common.FSOpRead, Length: 12}, opened.send)
+	var resp common.FSResponse
+	require.Error(t, common.ReadEncryptedMsg(opened.conn, &resp, opened.recv))
 }
 
 func TestNamedShareSignatures(t *testing.T) {
@@ -445,19 +453,124 @@ func TestFolderShare(t *testing.T) {
 	defer guest.Close()
 	opened, err := (&downloader{session: guest, contentKey: keys.ContentKey}).open(t, id)
 	require.NoError(t, err)
-	var paths []string
-	for _, entry := range opened.content.Entries {
-		paths = append(paths, entry.RelPath)
-	}
-	// The symlink is left out.
-	require.ElementsMatch(t, []string{"photos", "photos/a.jpg", "photos/trip", "photos/trip/b.jpg"}, paths)
+	require.Equal(t, common.ShareContent{ContentType: "folder", Name: "photos", Size: 5}, opened.content)
+
+	// Browsed one folder at a time; the symlink is left out.
+	top, err := opened.list(t, "photos")
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"photos/a.jpg", "photos/trip"}, top)
+	trip, err := opened.list(t, "photos/trip")
+	require.NoError(t, err)
+	require.Equal(t, []string{"photos/trip/b.jpg"}, trip)
 	data, err := opened.read(t, "photos/trip/b.jpg", 0, 2)
 	require.NoError(t, err)
 	require.Equal(t, "bb", string(data))
-	for _, rel := range []string{"photos/link.txt", "photos/../outside.txt", "outside.txt"} {
+
+	// Nothing outside the shared folder: not through a symlink, "..", or a sibling.
+	for _, rel := range []string{"photos/link.txt", "photos/../outside.txt", "outside.txt", ".", ""} {
 		_, err = opened.read(t, rel, 0, 1)
 		require.Error(t, err, rel)
+		_, err = opened.list(t, rel)
+		require.Error(t, err, rel)
 	}
+	_, err = opened.list(t, "photos/a.jpg")
+	require.Error(t, err)
+}
+
+// streamed sends req and collects its streamed answer.
+func (o *openShare) streamed(t *testing.T, req common.FSRequest) ([]common.ShareStreamed, error) {
+	t.Helper()
+	require.NoError(t, common.WriteEncryptedMsg(o.conn, req, o.send))
+	var resp common.FSResponse
+	require.NoError(t, common.ReadEncryptedMsg(o.conn, &resp, o.recv))
+	if !resp.OK {
+		return nil, fmt.Errorf("%s", resp.Err)
+	}
+	var got []common.ShareStreamed
+	for {
+		var msg common.ShareStreamed
+		require.NoError(t, common.ReadEncryptedMsg(o.conn, &msg, o.recv))
+		if msg.Done {
+			require.Empty(t, msg.Err)
+			return got, nil
+		}
+		got = append(got, msg)
+	}
+}
+
+func (o *openShare) list(t *testing.T, relPath string) ([]string, error) {
+	t.Helper()
+	batches, err := o.streamed(t, common.FSRequest{Op: common.FSOpList, RelPath: relPath})
+	var paths []string
+	for _, batch := range batches {
+		for _, entry := range batch.Entries {
+			paths = append(paths, entry.RelPath)
+		}
+	}
+	return paths, err
+}
+
+// TestShareFolderStreams: a big folder is listed in batches as it's read, thumbnails come one by
+// one and only for the shared folder's files, and listing doesn't use the download up.
+func TestShareFolderStreams(t *testing.T) {
+	rig := newShareRig(t)
+	dir := tempDirInHome(t)
+	folder := filepath.Join(dir, "big")
+	require.NoError(t, os.MkdirAll(folder, 0700))
+	want := []string{"big/pic.png"}
+	for i := range 600 {
+		name := fmt.Sprintf("f%03d.txt", i)
+		require.NoError(t, os.WriteFile(filepath.Join(folder, name), []byte("x"), 0600))
+		want = append(want, "big/"+name)
+	}
+	pic := image.NewRGBA(image.Rect(0, 0, 64, 48))
+	var png bytes.Buffer
+	require.NoError(t, imagepng.Encode(&png, pic))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "pic.png"), png.Bytes(), 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "outside.png"), png.Bytes(), 0600))
+
+	keys := publicShareKeys(t)
+	id := newShareID(t)
+	_, err := rig.add(t, common.CloudRoleOwner,
+		common.ShareAdd{ID: id, Path: folder, AuthTokenHash: keys.AuthTokenHash, ContentKey: keys.ContentKey})
+	require.NoError(t, err)
+
+	// Listing only: given back once its stream ends.
+	browser, err := connectAs(rig.remote, "remote", id, common.RoleShareGuest)
+	require.NoError(t, err)
+	defer browser.Close()
+	opened, err := (&downloader{session: browser, contentKey: keys.ContentKey}).open(t, id)
+	require.NoError(t, err)
+	batches, err := opened.streamed(t, common.FSRequest{Op: common.FSOpList, RelPath: "big"})
+	require.NoError(t, err)
+	require.Greater(t, len(batches), 1)
+	paths, err := opened.list(t, "big")
+	require.NoError(t, err)
+	require.ElementsMatch(t, want, paths)
+	_ = opened.conn.Close()
+	require.Eventually(t, func() bool { _, released := rig.service.calls(); return len(released) == 1 },
+		5*time.Second, 20*time.Millisecond)
+
+	// Thumbnails: the picture's only; not the text file's, nor one outside the folder.
+	viewer, err := connectAs(rig.remote, "remote", id, common.RoleShareGuest)
+	require.NoError(t, err)
+	defer viewer.Close()
+	opened, err = (&downloader{session: viewer, contentKey: keys.ContentKey}).open(t, id)
+	require.NoError(t, err)
+	thumbs, err := opened.streamed(t, common.FSRequest{Op: common.FSOpShareThumbnails,
+		Paths: []string{"big/pic.png", "big/f000.txt", "big/../outside.png", "outside.png", "big"}})
+	require.NoError(t, err)
+	require.Len(t, thumbs, 1)
+	require.Equal(t, "big/pic.png", thumbs[0].RelPath)
+	require.NotEmpty(t, thumbs[0].Thumbnail)
+	tooMany := make([]string, common.ShareMaxThumbnails+1)
+	_, err = opened.streamed(t, common.FSRequest{Op: common.FSOpShareThumbnails, Paths: tooMany})
+	require.Error(t, err)
+	// A thumbnail shows the file: that download stays counted.
+	_ = opened.conn.Close()
+	time.Sleep(200 * time.Millisecond)
+	_, released := rig.service.calls()
+	require.Len(t, released, 1)
 }
 
 // TestShareStoreKeepsWhatStands: share.sync drops shares the share service no longer has (past
