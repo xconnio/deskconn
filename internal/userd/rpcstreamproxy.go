@@ -10,6 +10,8 @@ import (
 // ProxyStreamHandler keeps CLI traffic on the daemon's authenticated machine
 // session. It forwards opaque encrypted bytes; each stream stays on the path XConn chose
 // for it when it started. Without a procedure, it reports whether new calls go direct.
+// Streams to this machine itself are served in this process, if it serves them (see
+// ServeOwnMachine): they're as direct as can be.
 func ProxyStreamHandler(clients *ClientSessions, directory string) xconn.InvocationHandler {
 	return func(ctx context.Context, inv *xconn.Invocation) *xconn.Result {
 		realm, err := inv.ArgString(0)
@@ -20,9 +22,16 @@ func ProxyStreamHandler(clients *ClientSessions, directory string) xconn.Invocat
 		if err != nil {
 			return xconn.NewResultError(common.ErrInvalidArgument, err.Error())
 		}
+		own, isOwn, err := clients.ownMachineSession(realm, directory)
+		if err != nil {
+			return xconn.NewResultError(common.ErrOperationFailed, err.Error())
+		}
 		input := false
 		switch procedure {
 		case "":
+			if isOwn {
+				return xconn.NewResult(true)
+			}
 			direct, connectErr := clients.directPath(ctx, realm, directory)
 			if connectErr != nil {
 				return xconn.NewResultError(common.ErrOperationFailed, connectErr.Error())
@@ -36,9 +45,11 @@ func ProxyStreamHandler(clients *ClientSessions, directory string) xconn.Invocat
 		default:
 			return xconn.NewResultError(common.ErrNotAuthorized, "not a stream endpoint")
 		}
-		session, err := clients.EnsureMachineSession(ctx, realm, directory)
-		if err != nil {
-			return xconn.NewResultError(common.ErrOperationFailed, err.Error())
+		session := own
+		if !isOwn {
+			if session, err = clients.EnsureMachineSession(ctx, realm, directory); err != nil {
+				return xconn.NewResultError(common.ErrOperationFailed, err.Error())
+			}
 		}
 		if input {
 			stream, openErr := inv.ArgStream(3)
