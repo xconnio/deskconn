@@ -33,6 +33,7 @@ type FSRequest struct {
 	Offset          int64                   `json:"offset,omitempty"`
 	Length          int64                   `json:"length,omitempty"`
 	Entries         []TransferManifestEntry `json:"entries,omitempty"`
+	Paths           []string                `json:"paths,omitempty"` // FSOpShareThumbnails
 	SourceIsDir     bool                    `json:"source_is_dir,omitempty"`
 	TargetIsDirHint bool                    `json:"target_is_dir_hint,omitempty"`
 }

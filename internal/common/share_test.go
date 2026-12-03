@@ -81,3 +81,16 @@ func TestShareKeyExchange(t *testing.T) {
 		t.Fatal("keys match without the content key")
 	}
 }
+
+// One in 64 random IDs would start with "-", which desk share revoke would take for a flag.
+func TestNewShareIDNeverLooksLikeAFlag(t *testing.T) {
+	for range 2000 {
+		id, err := NewShareID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(id) != shareIDSize || ShareID(id)[0] == '-' {
+			t.Fatalf("share ID %q", ShareID(id))
+		}
+	}
+}

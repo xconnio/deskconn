@@ -114,8 +114,13 @@ desk share ~/report.pdf                         # anyone with the link, for 7 da
 desk share laptop:photos --for a@example.com    # only that user, once signed in
 echo "db-pass" | desk share secret              # revealed once
 desk share ls
-desk share revoke <id>
+desk share revoke <id>                          # desk share revoke -- <id>, if it starts with -
 ```
+
+Whoever opens a shared folder browses it live, one folder at a time, with thumbnails and image,
+video and audio previews streamed from this machine, and saves its files one by one; only that
+folder is reachable, never what's beside it or behind a symlink. Thumbnails of videos and PDFs
+need `ffmpeg` and `pdftocairo` (poppler-utils) here, as in the Files app.
 
 ## Deployment and apps
 

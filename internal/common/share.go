@@ -18,7 +18,9 @@ import (
 const (
 	// ProcedureShareOpen returns a byte stream: the downloader's ShareOpenMsg, the machine's
 	// ShareOpenReply, then everything encrypted: ShareContent, and for files and folders the
-	// downloader's FSOpRead requests, answered as file reads are.
+	// downloader's FSOpRead requests, answered as file reads are. In a folder, FSOpList with a
+	// RelPath lists that one folder, streamed in ShareStreamed batches: entries are named relative
+	// to the shared folder's parent. FSOpShareThumbnails streams thumbnails of Paths.
 	ProcedureShareOpen = "com.deskconn.share.open"
 	// ProcedureShareAdd (an encrypted call, see EncryptedCall) has the machine serve a ShareAdd.
 	ProcedureShareAdd = ProcedureAdminPrefix + "share.add"
@@ -45,7 +47,7 @@ const (
 
 	// RoleShareGuest is the caller role of a share's downloaders on the machine realm.
 	RoleShareGuest = "share:guest"
-	// ShareURL is share.deskconn.com's address.
+	// ShareURL is share.deskconn.com's address, for when the share service doesn't say its own.
 	ShareURL = "https://share.deskconn.com"
 	// ShareDownloadLimit bounds one download: one downloader's WAMP session.
 	ShareDownloadLimit = 4 * time.Hour
@@ -93,14 +95,31 @@ type ShareOpenReply struct {
 	Message   string `json:"message,omitempty"`
 }
 
-// ShareContent is the first encrypted message: what the share holds. A folder's Entries are
-// relative to the folder's parent, as in file transfers.
+// FSOpShareThumbnails asks a share stream for thumbnails of FSRequest.Paths, at most
+// ShareMaxThumbnails of them.
+const (
+	FSOpShareThumbnails FSOp = "thumbnails"
+	ShareMaxThumbnails       = 100
+)
+
+// ShareStreamed is one message of a share stream's streamed answer, after its FSResponse{OK}: a
+// batch of an FSOpList's entries, or one FSOpShareThumbnails thumbnail (base64 JPEG), until Done.
+// Err, with Done, says why it ended early.
+type ShareStreamed struct {
+	Entries   []TransferManifestEntry `json:"entries,omitempty"`
+	RelPath   string                  `json:"rel_path,omitempty"`
+	Thumbnail string                  `json:"thumbnail,omitempty"`
+	Done      bool                    `json:"done,omitempty"`
+	Err       string                  `json:"error,omitempty"`
+}
+
+// ShareContent is the first encrypted message: what the share holds. A folder isn't listed here:
+// the downloader browses it with FSOpList requests.
 type ShareContent struct {
-	ContentType string                  `json:"content_type"`
-	Name        string                  `json:"name"`
-	Size        int64                   `json:"size"`
-	Entries     []TransferManifestEntry `json:"entries,omitempty"`
-	Secret      string                  `json:"secret,omitempty"`
+	ContentType string `json:"content_type"`
+	Name        string `json:"name"`
+	Size        int64  `json:"size"`
+	Secret      string `json:"secret,omitempty"`
 }
 
 const (
@@ -147,12 +166,25 @@ func ParseShareLinkToken(token string) (id, secret []byte, err error) {
 	return raw[:shareIDSize], raw[shareIDSize:], nil
 }
 
-// PublicShareLink is the link to a public share; NamedShareLink the one to a share for named users.
-func PublicShareLink(id, secret []byte) string { return ShareURL + "/#" + ShareLinkToken(id, secret) }
-func NamedShareLink(shareID string) string     { return ShareURL + "/s/" + shareID }
+// PublicShareLink is the link to a public share on the share site at siteURL; NamedShareLink the
+// one to a share for named users.
+func PublicShareLink(siteURL string, id, secret []byte) string {
+	return siteURL + "/#" + ShareLinkToken(id, secret)
+}
+func NamedShareLink(siteURL, shareID string) string { return siteURL + "/s/" + shareID }
 
-// NewShareID and NewShareSecret are random.
-func NewShareID() ([]byte, error)     { return randomBytes(shareIDSize) }
+// NewShareID is random, but never starts with "-" once encoded (a first byte 0xf8-0xfb), so
+// `desk share revoke <id>` can't take it for a flag.
+func NewShareID() ([]byte, error) {
+	for {
+		id, err := randomBytes(shareIDSize)
+		if err != nil || id[0] < 0xf8 || id[0] > 0xfb {
+			return id, err
+		}
+	}
+}
+
+// NewShareSecret is random.
 func NewShareSecret() ([]byte, error) { return randomBytes(shareSecretSize) }
 
 // ShareClientSigned and ShareServerSigned are what the two ends of a share to named users sign.

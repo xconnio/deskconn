@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/xconnio/deskconn/internal/common"
@@ -99,32 +100,59 @@ func Share(ctx context.Context, cfgDirectory, machine, path, secret string, opti
 		return nil, err
 	}
 
-	if err := createShare(ctx, cfgDirectory, add, added, machineID, options); err != nil {
-		// The share service didn't take it: the machine needn't serve it.
-		_ = machineSession.Call(common.ProcedureShareRemove).Args(add.ID).SendContext(ctx)
+	siteURL, err := createShare(ctx, cfgDirectory, add, added, machineID, options)
+	if err != nil {
+		// Only when the share service refused it: after a timeout it may have it, and the share
+		// would then be listed but never served. The machine drops one the service doesn't have
+		// when it next syncs.
+		if shareRefused(err) {
+			_ = machineSession.Call(common.ProcedureShareRemove).Args(add.ID).SendContext(ctx)
+		}
 		return nil, err
 	}
 
 	shared := &Shared{ID: add.ID, ContentType: added.ContentType, Name: added.Name, Size: added.Size}
 	if linkSecret != nil {
-		shared.Link = common.PublicShareLink(rawID, linkSecret)
+		shared.Link = common.PublicShareLink(siteURL, rawID, linkSecret)
 	} else {
-		shared.Link = common.NamedShareLink(add.ID)
+		shared.Link = common.NamedShareLink(siteURL, add.ID)
 	}
 	return shared, nil
 }
 
+// shareRefused reports whether err is the share service's answer, not a call that got none.
+func shareRefused(err error) bool {
+	var wampErr *xconn.Error
+	return errors.As(err, &wampErr) && wampErr.URI != "wamp.error.canceled" && wampErr.URI != "wamp.error.timeout"
+}
+
+// createShare records the share with the share service, and returns the share site's address it
+// gives: links go there, whichever deployment this is (production, staging, a test).
 func createShare(ctx context.Context, cfgDirectory string, add common.ShareAdd, added common.ShareAdded,
-	machineID string, options ShareOptions) error {
+	machineID string, options ShareOptions) (string, error) {
 	cloud, err := ConnectCloudRealm(cfgDirectory)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer func() { _ = cloud.Leave() }()
 
 	result := cloud.Call(common.ProcedureShareCreate).Args(add.ID, machineID, added.ContentType, added.Name).
 		Kwargs(shareCreateKwargs(add, added, options)).SendContext(ctx)
-	return result.Err
+	if result.Err != nil {
+		return "", result.Err
+	}
+	return shareSiteURL(result.Args), nil
+}
+
+// shareSiteURL is the share_url in share.create's answer, or share.deskconn.com.
+func shareSiteURL(args []any) string {
+	var created struct {
+		ShareURL string `json:"share_url"`
+	}
+	if len(args) > 0 && xconn.NewValue(args[0]).Decode(&created) == nil && created.ShareURL != "" {
+		return strings.TrimRight(created.ShareURL, "/")
+	}
+	return common.ShareURL
 }
 
 // shareCreateKwargs are share.create's keyword arguments: the share's rules, and who may open it.

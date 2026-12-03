@@ -66,9 +66,11 @@ type shareDownloadKey struct {
 }
 
 type shares struct {
-	mu        sync.Mutex
-	file      string
-	byID      map[string]*shareRecord
+	mu   sync.Mutex
+	file string
+	byID map[string]*shareRecord
+	// streams are each share's open share.open streams, closed when it stops being served.
+	streams   map[string]map[net.Conn]struct{}
 	downloads map[shareDownloadKey]*shareDownload
 	cloud     *xconn.Session
 	signer    ed25519.PrivateKey
@@ -78,6 +80,7 @@ func newShares(cfgDirectory string) *shares {
 	s := &shares{
 		file:      filepath.Join(cfgDirectory, sharesFile),
 		byID:      map[string]*shareRecord{},
+		streams:   map[string]map[net.Conn]struct{}{},
 		downloads: map[shareDownloadKey]*shareDownload{},
 	}
 	data, err := os.ReadFile(s.file)
@@ -123,12 +126,6 @@ func (s *shares) saveLocked() error {
 	return os.Rename(tmp.Name(), s.file)
 }
 
-func (s *shares) get(id string) *shareRecord {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.byID[id]
-}
-
 func (s *shares) put(record *shareRecord) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -136,14 +133,40 @@ func (s *shares) put(record *shareRecord) error {
 	return s.saveLocked()
 }
 
-// drop stops serving the shares keep says no to.
-func (s *shares) drop(keep func(*shareRecord) bool) {
+// track returns the share id, if it's served, and registers stream as one of its open streams
+// until untrack: dropping the share closes it, so a revoke stops a download under way.
+func (s *shares) track(id string, stream net.Conn) (*shareRecord, func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	record := s.byID[id]
+	if record == nil {
+		return nil, func() {}
+	}
+	if s.streams[id] == nil {
+		s.streams[id] = map[net.Conn]struct{}{}
+	}
+	s.streams[id][stream] = struct{}{}
+	return record, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.streams[id], stream)
+		if len(s.streams[id]) == 0 {
+			delete(s.streams, id)
+		}
+	}
+}
+
+// drop stops serving the shares keep says no to, and closes their open streams.
+func (s *shares) drop(keep func(*shareRecord) bool) {
+	s.mu.Lock()
+	var open []net.Conn
 	changed := false
 	for id, record := range s.byID {
 		if !keep(record) {
 			delete(s.byID, id)
+			for stream := range s.streams[id] {
+				open = append(open, stream)
+			}
 			changed = true
 		}
 	}
@@ -151,6 +174,10 @@ func (s *shares) drop(keep func(*shareRecord) bool) {
 		if err := s.saveLocked(); err != nil {
 			log.Warnf("shares: %v", err)
 		}
+	}
+	s.mu.Unlock()
+	for _, stream := range open {
+		_ = stream.Close()
 	}
 }
 
@@ -326,11 +353,9 @@ func newShareRecord(add common.ShareAdd) (*shareRecord, error) {
 	}
 	record.Path, record.Name, record.Size = path, filepath.Base(path), info.Size()
 	if record.ContentType == common.ShareContentTypeFolder {
-		entries, err := shareManifest(path)
-		if err != nil {
+		if record.Size, err = shareFolderSize(path); err != nil {
 			return nil, withoutPath(err)
 		}
-		record.Size = manifestSize(entries)
 	}
 	return record, nil
 }
@@ -365,48 +390,48 @@ func within(root, path string) bool {
 	return path == root || strings.HasPrefix(path, root+string(filepath.Separator))
 }
 
-// shareManifest lists a shared folder, relative to its parent as file transfers do. Symlinks and
-// what can't be shared are left out.
-func shareManifest(root string) ([]common.TransferManifestEntry, error) {
-	base := filepath.Dir(root)
-	var entries []common.TransferManifestEntry
+// shareEntry is a shared folder's entry at path as a downloader sees it, relative to the folder's
+// parent (base) as file transfers name them. ok is false for what isn't served: symlinks, special
+// files and what can't be shared.
+func shareEntry(base, path string, entry fs.DirEntry) (common.TransferManifestEntry, bool, error) {
+	if entry.Type()&fs.ModeSymlink != 0 || (entry.Type()&fs.ModeType != 0 && !entry.IsDir()) {
+		return common.TransferManifestEntry{}, false, nil
+	}
+	if _, err := shareablePath(path); err != nil {
+		return common.TransferManifestEntry{}, false, nil
+	}
+	info, err := entry.Info()
+	if err != nil {
+		return common.TransferManifestEntry{}, false, err
+	}
+	rel, _ := filepath.Rel(base, path)
+	return common.TransferManifestEntry{
+		RelPath: filepath.ToSlash(rel),
+		Size:    info.Size(),
+		Mode:    uint32(info.Mode().Perm()), //nolint:gosec
+		IsDir:   entry.IsDir(),
+	}, true, nil
+}
+
+// shareFolderSize is the size of the files a shared folder serves.
+func shareFolderSize(root string) (int64, error) {
+	var size int64
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if entry.Type()&fs.ModeSymlink != 0 || (entry.Type()&fs.ModeType != 0 && !entry.IsDir()) {
-			return nil
-		}
-		if _, err := shareablePath(path); err != nil {
-			if entry.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		info, err := entry.Info()
-		if err != nil {
+		served, ok, err := shareEntry(root, path, entry)
+		switch {
+		case err != nil:
 			return err
+		case !ok && entry.IsDir():
+			return filepath.SkipDir
+		case !served.IsDir:
+			size += served.Size
 		}
-		rel, _ := filepath.Rel(base, path)
-		entries = append(entries, common.TransferManifestEntry{
-			RelPath: filepath.ToSlash(rel),
-			Size:    info.Size(),
-			Mode:    uint32(info.Mode().Perm()), //nolint:gosec
-			IsDir:   entry.IsDir(),
-		})
 		return nil
 	})
-	return entries, err
-}
-
-func manifestSize(entries []common.TransferManifestEntry) int64 {
-	var size int64
-	for _, entry := range entries {
-		if !entry.IsDir {
-			size += entry.Size
-		}
-	}
-	return size
+	return size, err
 }
 
 // shareFile is the file a read of record's relPath may open: the shared file itself, or a
@@ -461,7 +486,8 @@ func (d *Deskconn) serveShareOpen(stream net.Conn, session uint64, authid string
 	refuse := func(uri, message string) {
 		_ = common.WriteMsg(stream, common.ShareOpenReply{Error: uri, Message: message})
 	}
-	record := s.get(open.ShareID)
+	record, untrack := s.track(open.ShareID, stream)
+	defer untrack()
 	if record == nil {
 		refuse(common.ErrShareNotFound, "share not found")
 		return
@@ -470,6 +496,7 @@ func (d *Deskconn) serveShareOpen(stream net.Conn, session uint64, authid string
 		refuse(common.ErrInvalidArgument, "invalid public key")
 		return
 	}
+	// A folder is browsed with list requests, not sent as a whole.
 	content := common.ShareContent{
 		ContentType: record.ContentType, Name: record.Name, Size: record.Size, Secret: record.Secret,
 	}
@@ -483,14 +510,6 @@ func (d *Deskconn) serveShareOpen(stream net.Conn, session uint64, authid string
 			refuse(common.ErrOperationFailed, err.Error())
 			return
 		}
-	}
-	if record.ContentType == common.ShareContentTypeFolder {
-		entries, err := shareManifest(record.Path)
-		if err != nil {
-			refuse(common.ErrOperationFailed, withoutPath(err).Error())
-			return
-		}
-		content.Entries, content.Size = entries, manifestSize(entries)
 	}
 
 	key := shareDownloadKey{session: session, shareID: record.ID}
@@ -550,19 +569,134 @@ func (d *Deskconn) serveShareOpen(stream net.Conn, session uint64, authid string
 		if err := common.ReadEncryptedMsg(stream, &req, receiveKey); err != nil {
 			return
 		}
-		if req.Op != common.FSOpRead {
-			_ = common.WriteEncryptedMsg(stream, common.FSResponse{Err: "only reads"}, sendKey)
-			return
-		}
 		_ = stream.SetDeadline(download.expires)
-		served, err := serveShareRead(stream, record, req, sendKey)
-		if served {
-			s.served(download)
-		}
-		if err != nil {
+		switch req.Op {
+		case common.FSOpList:
+			// Browsing doesn't use the download up: only a file's bytes, or thumbnails, do.
+			if serveShareList(stream, record, req, sendKey) != nil {
+				return
+			}
+		case common.FSOpShareThumbnails:
+			served, err := d.serveShareThumbnails(stream, record, req, sendKey)
+			if served {
+				s.served(download)
+			}
+			if err != nil {
+				return
+			}
+		case common.FSOpRead:
+			served, err := serveShareRead(stream, record, req, sendKey)
+			if served {
+				s.served(download)
+			}
+			if err != nil {
+				return
+			}
+		default:
+			_ = common.WriteEncryptedMsg(stream, common.FSResponse{Err: "only lists, thumbnails and reads"}, sendKey)
 			return
 		}
 	}
+}
+
+// shareListBatch is how many directory entries are read, and sent, at a time.
+const shareListBatch = 256
+
+// serveShareList answers one list request: the entries of one folder in the shared folder, named
+// as reads name them, streamed as the directory is read, so a folder of any size is listed without
+// holding it whole. Like serveShareRead, it returns an error only when the stream should end.
+func serveShareList(stream net.Conn, record *shareRecord, req common.FSRequest, sendKey []byte) error {
+	send := func(v any) error { return common.WriteEncryptedMsg(stream, v, sendKey) }
+	if record.ContentType != common.ShareContentTypeFolder {
+		return send(common.FSResponse{Err: "not a folder"})
+	}
+	path, err := shareFile(record, req.RelPath)
+	if err != nil {
+		return send(common.FSResponse{Err: err.Error()})
+	}
+	dir, err := os.Open(path) //nolint:gosec // checked by shareFile
+	if err != nil {
+		return send(common.FSResponse{Err: withoutPath(err).Error()})
+	}
+	defer dir.Close()
+	if info, err := dir.Stat(); err != nil || !info.IsDir() {
+		return send(common.FSResponse{Err: "not a folder"})
+	}
+	if err := send(common.FSResponse{OK: true}); err != nil {
+		return err
+	}
+
+	base := filepath.Dir(record.Path)
+	for {
+		dirEntries, err := dir.ReadDir(shareListBatch)
+		entries := make([]common.TransferManifestEntry, 0, len(dirEntries))
+		for _, entry := range dirEntries {
+			// An entry that went away meanwhile is left out.
+			if served, ok, err := shareEntry(base, filepath.Join(path, entry.Name()), entry); ok && err == nil {
+				entries = append(entries, served)
+			}
+		}
+		if len(entries) > 0 {
+			if err := send(common.ShareStreamed{Entries: entries}); err != nil {
+				return err
+			}
+		}
+		switch {
+		case errors.Is(err, io.EOF):
+			return send(common.ShareStreamed{Done: true})
+		case err != nil:
+			return send(common.ShareStreamed{Done: true, Err: withoutPath(err).Error()})
+		}
+	}
+}
+
+// serveShareThumbnails answers one thumbnails request: a thumbnail of each image, video and PDF of
+// req.Paths, sent as each is ready (made once, kept in the cache the Files app uses). Reports
+// whether any was sent: a thumbnail shows the file, so it uses the download as a read does.
+func (d *Deskconn) serveShareThumbnails(stream net.Conn, record *shareRecord, req common.FSRequest,
+	sendKey []byte) (bool, error) {
+	send := func(v any) error { return common.WriteEncryptedMsg(stream, v, sendKey) }
+	if len(req.Paths) > common.ShareMaxThumbnails {
+		return false, send(common.FSResponse{Err: fmt.Sprintf("at most %d paths", common.ShareMaxThumbnails)})
+	}
+	if err := send(common.FSResponse{OK: true}); err != nil {
+		return false, err
+	}
+
+	ready := make(chan common.ShareStreamed)
+	var wg sync.WaitGroup
+	for _, relPath := range req.Paths {
+		path, err := shareFile(record, relPath)
+		if err != nil {
+			continue
+		}
+		if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		wg.Add(1)
+		common.SafeGo(func() {
+			defer wg.Done()
+			if thumb := d.thumbnails.get(path); thumb != "" {
+				ready <- common.ShareStreamed{RelPath: relPath, Thumbnail: thumb}
+			}
+		})
+	}
+	common.SafeGo(func() { wg.Wait(); close(ready) })
+
+	sent := false
+	var sendErr error
+	for thumb := range ready {
+		// After a failed send, the rest are still taken (and cached), so no maker is left blocked.
+		if sendErr == nil {
+			if sendErr = send(thumb); sendErr == nil {
+				sent = true
+			}
+		}
+	}
+	if sendErr != nil {
+		return sent, sendErr
+	}
+	return sent, send(common.ShareStreamed{Done: true})
 }
 
 // serveShareRead serves one byte range of a shared file, and reports whether any of it was sent.
