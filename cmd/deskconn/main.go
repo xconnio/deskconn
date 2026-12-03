@@ -50,6 +50,7 @@ func main() {
 	agentCmds := registerAgentCommands(app, cfgDirectory)
 	serveCmds := registerServeCommands(app)
 	topCmds := registerTopCommands(app)
+	notifyCmds := registerNotifyCommands(app, cfgDirectory)
 	terminalWorkerCmd := app.Command(userd.TerminalWorkerCommand,
 		"Run a persistent terminal session; the daemon starts these").Hidden()
 
@@ -114,7 +115,8 @@ func main() {
 		dispatchSelfCommand(parsedCmd, selfCmds, cfgDirectory) ||
 		dispatchAgentCommand(parsedCmd, agentCmds, cfgDirectory) ||
 		dispatchServeCommand(parsedCmd, serveCmds) ||
-		dispatchTopCommand(parsedCmd, topCmds, cfgDirectory)
+		dispatchTopCommand(parsedCmd, topCmds, cfgDirectory) ||
+		dispatchNotifyCommand(parsedCmd, notifyCmds, cfgDirectory)
 }
 
 // hasDefaultCommand reports whether command runs one of its subcommands when given none

@@ -15,6 +15,7 @@ import (
 
 	"github.com/xconnio/deskconn/internal/common"
 	"github.com/xconnio/deskconn/internal/deskconn"
+	"github.com/xconnio/deskconn/internal/notify"
 	"github.com/xconnio/xconn/bindings/go"
 	"github.com/xconnio/xconn/bindings/go/auth"
 )
@@ -31,6 +32,14 @@ type fakeCloud struct {
 	keys     map[string]string // public key -> authid
 	machines []common.Machine
 	deny     bool // the user denies logins in the browser
+	notified []notification
+	// notifyErr is what notifying fails with, when set
+	notifyErr error
+}
+
+// notification is one sent with Notify.
+type notification struct {
+	user, machineID, title, body string
 }
 
 func (*fakeCloud) Methods() []auth.Method {
@@ -99,6 +108,21 @@ func (f *fakeCloud) cloud() *deskconn.Cloud {
 				}
 			}
 			return errors.New("no such machine")
+		},
+		Notify: func(session *xconn.Session, machineID, title, body string) (string, error) {
+			f.Lock()
+			defer f.Unlock()
+			if f.notifyErr != nil {
+				return "", f.notifyErr
+			}
+			f.notified = append(f.notified,
+				notification{session.Details().AuthID(), machineID, title, body})
+			for _, machine := range f.machines {
+				if machine.Authid == machineID {
+					return machine.Name, nil
+				}
+			}
+			return "", errors.New("no such machine")
 		},
 	}
 }
@@ -199,16 +223,22 @@ func TestCloudDaemonConfig(t *testing.T) {
 		TopicKeyAddedFormat:   "my.%s.key.add",
 		TopicKeyRemovedFormat: "my.%s.key.remove",
 		TopicDetachFormat:     "my.%s.detach",
+		ProcedureNotifyFormat: "my.%s.notify",
+		NotifyCallerRole:      "my:service",
 	})
 	t.Cleanup(func() { deskconn.SetCloud(nil) })
 	setTestHome(t)
+	show := func(context.Context, notify.Notification) error { return nil }
 
-	config, err := deskconn.DaemonCloudConfig(t.TempDir())
+	config, err := deskconn.DaemonCloudConfig(t.TempDir(), show)
 	require.NoError(t, err)
 	require.Equal(t, "my.keys.list", config.ProcedureListKeys)
 	require.Equal(t, "my.%s.key.add", config.TopicKeyAddedFormat)
 	require.Equal(t, "my.%s.key.remove", config.TopicKeyRemovedFormat)
 	require.Equal(t, "my.%s.detach", config.TopicDetachFormat)
+	require.Equal(t, "my.%s.notify", config.ProcedureNotifyFormat)
+	require.Equal(t, "my:service", config.NotifyCallerRole)
+	require.NotNil(t, config.OnNotify)
 }
 
 func TestCloudNotConfigured(t *testing.T) {

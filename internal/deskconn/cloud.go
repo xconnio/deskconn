@@ -8,6 +8,7 @@ import (
 
 	"github.com/xconnio/deskconn/internal/common"
 	xconnd "github.com/xconnio/deskconn/internal/connectivity"
+	"github.com/xconnio/deskconn/internal/notify"
 	"github.com/xconnio/xconn/bindings/go"
 )
 
@@ -39,6 +40,9 @@ type Cloud struct {
 	Attach func(session *xconn.Session, machineID, publicKey, name string) (string, error)
 	// Detach removes machine machineID, on a session signed in as one of its users.
 	Detach func(session *xconn.Session, machineID string) error
+	// Notify shows title and body on machine machineID, on a session signed in as one of its
+	// users, and returns its name.
+	Notify func(session *xconn.Session, machineID, title, body string) (string, error)
 
 	// How the machine's daemon follows who may connect to it, on the cloud realm (see
 	// xconn.CloudConfig): ProcedureListKeys lists the keys, and the topics, which take the
@@ -53,6 +57,11 @@ type Cloud struct {
 	// the machine changes.
 	TopicAccessRoleFormat string
 	TopicDetachFormat     string
+
+	// A machine shows its user's notifications (Notify) from ProcedureNotifyFormat, taking its
+	// machine ID, when NotifyCallerRole calls it.
+	ProcedureNotifyFormat string
+	NotifyCallerRole      string
 }
 
 var cloud *Cloud //nolint:gochecknoglobals // set once at startup, see SetCloud
@@ -67,8 +76,10 @@ func currentCloud() (*Cloud, error) {
 	return cloud, nil
 }
 
-// DaemonCloudConfig is how xconn serves this machine through the cloud.
-func DaemonCloudConfig(cfgDirectory string) (*xconnd.CloudConfig, error) {
+// DaemonCloudConfig is how xconn serves this machine through the cloud. Notifications sent to it
+// are shown with onNotify.
+func DaemonCloudConfig(cfgDirectory string,
+	onNotify func(context.Context, notify.Notification) error) (*xconnd.CloudConfig, error) {
 	c, err := currentCloud()
 	if err != nil {
 		return nil, err
@@ -90,5 +101,8 @@ func DaemonCloudConfig(cfgDirectory string) (*xconnd.CloudConfig, error) {
 		CredentialsFile:          credentialsFile,
 		PrincipalsFile:           filepath.Join(cfgDirectory, "principals.json"),
 		ICEServers:               xconnd.ICEServers(),
+		ProcedureNotifyFormat:    c.ProcedureNotifyFormat,
+		NotifyCallerRole:         c.NotifyCallerRole,
+		OnNotify:                 onNotify,
 	}, nil
 }

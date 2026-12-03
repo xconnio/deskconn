@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/xconnio/deskconn/internal/notify"
 	api "github.com/xconnio/xconn/bindings/go"
 	"github.com/xconnio/xconn/bindings/go/auth"
 	"github.com/xconnio/xconn/bindings/go/protocol"
@@ -63,6 +64,12 @@ type CloudConfig struct {
 	MachineID             string
 	RetryInterval         time.Duration
 	OnError               func(error)
+	// ProcedureNotifyFormat, which takes the machine ID, is registered on the cloud realm for
+	// NotifyCallerRole, the account service, to show its users' notifications with OnNotify.
+	// Notifications are off while either is unset.
+	ProcedureNotifyFormat string
+	NotifyCallerRole      string
+	OnNotify              func(context.Context, notify.Notification) error
 }
 
 type cloudEvent struct {
@@ -347,6 +354,14 @@ func cloudCycle(
 			return false, err
 		}
 		endSessions(initialization, unlisted(listed, previous))
+	}
+	if config.ProcedureNotifyFormat != "" && config.OnNotify != nil {
+		unregister, err := registerNotify(initialization, cloud, fmt.Sprintf(config.ProcedureNotifyFormat, machineID),
+			config.NotifyCallerRole, config.OnNotify)
+		if err != nil {
+			return false, err
+		}
+		defer unregister()
 	}
 	routeContext := fmt.Sprintf("hub=%s realm=%s procedures=%q prefixes=%q",
 		config.Address, credentials.Realm, app.Procedures, app.Prefixes)

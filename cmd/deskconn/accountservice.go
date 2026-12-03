@@ -31,6 +31,12 @@ const (
 	topicDesktopAccessRevokedFmt = "com.deskconn.desktop.%s.access.revoke"
 	topicDesktopAccessRoleFmt    = "com.deskconn.desktop.%s.access.role"
 	topicDesktopDetachFormat     = "com.deskconn.desktop.%s.detach"
+
+	// desk notify: the user sends a notification with procedureDesktopNotify, and the account
+	// service shows it on the target with procedureDesktopNotifyFormat.
+	procedureDesktopNotify       = "com.deskconn.desktop.notify"
+	procedureDesktopNotifyFormat = "com.deskconn.desktop.%s.notify"
+	roleAccountService           = "xconnio:deskconn:cloud:service:account"
 )
 
 func accountServiceCloud() *deskconn.Cloud {
@@ -41,12 +47,15 @@ func accountServiceCloud() *deskconn.Cloud {
 		Machines:                 accountServiceMachines,
 		Attach:                   accountServiceAttach,
 		Detach:                   accountServiceDetach,
+		Notify:                   accountServiceNotify,
 		ProcedureListKeys:        procedureDesktopKeyList,
 		TopicKeyAddedFormat:      topicDesktopKeyAddedFormat,
 		TopicKeyRemovedFormat:    topicDesktopKeyRemovedFormat,
 		TopicAccessRevokedFormat: topicDesktopAccessRevokedFmt,
 		TopicAccessRoleFormat:    topicDesktopAccessRoleFmt,
 		TopicDetachFormat:        topicDesktopDetachFormat,
+		ProcedureNotifyFormat:    procedureDesktopNotifyFormat,
+		NotifyCallerRole:         roleAccountService,
 	}
 }
 
@@ -212,4 +221,20 @@ func accountServiceAttach(session *xconn.Session, machineID, publicKey, name str
 
 func accountServiceDetach(session *xconn.Session, machineID string) error {
 	return session.Call(procedureDesktopDetach).Args(machineID).Execute().Err
+}
+
+func accountServiceNotify(session *xconn.Session, machineID, title, body string) (string, error) {
+	kwargs := map[string]any{"body": body}
+	if title != "" {
+		kwargs["title"] = title
+	}
+	callResp := session.Call(procedureDesktopNotify).Args(machineID).Kwargs(kwargs).Execute()
+	if callResp.Err != nil {
+		return "", callResp.Err
+	}
+	respDict, err := callResp.ArgDict(0)
+	if err != nil {
+		return "", err
+	}
+	return respDict.String("name")
 }

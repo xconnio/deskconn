@@ -9,10 +9,10 @@ import (
 // Keep overviews short; expanded help and man pages use Kingpin's full templates.
 func configureHelp(app *kingpin.Application) {
 	app.UsageFuncs(template.FuncMap{
-		"CommandRows":   commandHelpRows,
-		"GroupExamples": groupHelpExamples,
-		"ShellExamples": shellHelpExamples,
-		"CommandFlags":  commandHelpFlags,
+		"CommandRows":     commandHelpRows,
+		"GroupExamples":   groupHelpExamples,
+		"CommandExamples": commandHelpExamples,
+		"CommandFlags":    commandHelpFlags,
 		"GlobalFlags": func(flags []*kingpin.FlagModel, global []*kingpin.FlagModel) []*kingpin.FlagModel {
 			return filterHelpFlags(flags, global, true)
 		},
@@ -45,9 +45,9 @@ Args:
 Flags:
 {{. | FlagsToTwoColumns | FormatTwoColumns}}
 {{end -}}
-{{if eq $command.FullCommand "shell" -}}
+{{with CommandExamples $command.FullCommand -}}
 Examples:
-{{range ShellExamples}}  {{.}}
+{{range .}}  {{.}}
 {{end}}
 {{end -}}
 {{with GlobalFlags .Context.Flags .App.Flags -}}
@@ -61,7 +61,7 @@ Usage: {{.App.Name}} [flags] <command>
 {{.App.Help}}
 
 Commands:
-{{CommandRows .App.Commands "top" "ls" "shell" "file" "port" "vpn" "agent" | FormatTwoColumns}}
+{{CommandRows .App.Commands "top" "ls" "shell" "file" "port" "vpn" "agent" "notify" | FormatTwoColumns}}
 Management:
 {{CommandRows .App.Commands "machine" "app" "auth" "keygen" "self" "serve" | FormatTwoColumns}}
 Flags:
@@ -78,14 +78,26 @@ Examples:
 `)
 }
 
-func shellHelpExamples() []string {
-	return []string{
-		"desk shell office                  # a new session; Ctrl+] then d detaches",
-		"desk shell office --list",
-		"desk shell office --resume ID",
-		"desk shell office -- uname -a",
-		"desk shell -A office",
+// commandHelpExamples are the examples in the help of command, one without subcommands.
+func commandHelpExamples(command string) []string {
+	switch command {
+	case "shell":
+		return []string{
+			"desk shell office                  # a new session; Ctrl+] then d detaches",
+			"desk shell office --list",
+			"desk shell office --resume ID",
+			"desk shell office -- uname -a",
+			"desk shell -A office",
+		}
+	case "notify":
+		return []string{
+			`desk notify laptop "Build finished"`,
+			`desk notify laptop --title Claude "Task done"`,
+			`desk notify laptop --title "Build done"`,
+			`desk notify laptop -- "-5 tests failed"   # -- before a message starting with -`,
+		}
 	}
+	return nil
 }
 
 func commandHelpRows(commands []*kingpin.CmdModel, names ...string) [][2]string {
