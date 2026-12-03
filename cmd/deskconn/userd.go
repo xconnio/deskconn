@@ -170,6 +170,7 @@ func runUserd(flags userdFlags, standalone bool) {
 			if err != nil {
 				log.Fatal(err)
 			}
+			cloudConfig.OnCloudSession = deskconnApis.OnCloudSession
 			if err := xconnd.Run(ctx, xconnApp, cloudConfig); err != nil {
 				log.Fatal(err)
 			}

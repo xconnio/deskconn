@@ -14,6 +14,8 @@ account.
 
 - **Shells and commands:** open interactive terminals and run remote commands.
 - **Files:** browse, upload, download, and edit files on your machines.
+- **Sharing:** share a file, folder or secret as a link to share.deskconn.com, for anyone with
+  the link or only for named users; it downloads straight from your machine while it's online.
 - **Networking:** forward ports and connect through VPN exit nodes.
 - **Machine tools:** inspect resources and logs, and manage agent sessions.
 - **Notifications:** show a notification on one of your machines, for example when a long
@@ -104,6 +106,16 @@ limitations, and configuration paths.
 
 Use `desk top` for an interactive view of your machines, or `desk --help` to
 explore the other commands.
+
+To share, pass the link `desk share` prints:
+
+```sh
+desk share ~/report.pdf                         # anyone with the link, for 7 days
+desk share laptop:photos --for a@example.com    # only that user, once signed in
+echo "db-pass" | desk share secret              # revealed once
+desk share ls
+desk share revoke <id>
+```
 
 ## Deployment and apps
 

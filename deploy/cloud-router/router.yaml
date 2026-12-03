@@ -26,6 +26,10 @@ realms:
           - uri: 'com.deskconn.realm.remove'
             match: exact
             allow_register: true
+          # A public share link's ticket (deskconn-share's SPEC.md).
+          - uri: 'com.deskconn.share.verify'
+            match: exact
+            allow_call: true
       - name: 'xconnio:deskconn:cloud:service:account'
         permissions:
           - uri: 'com.deskconn.'
@@ -58,6 +62,24 @@ realms:
           # Shows a user's notification on their machines: each registers its own.
           - uri: 'com.deskconn.desktop.*.notify'
             match: wildcard
+            allow_call: true
+      - name: 'xconnio:deskconn:cloud:service:share'
+        permissions:
+          - uri: 'com.deskconn.share.'
+            match: prefix
+            allow_register: true
+          - uri: 'com.deskconn.desktop.*.share.revoke'
+            match: wildcard
+            allow_publish: true
+          # Whether a share's machine is online.
+          - uri: 'wamp.session.count'
+            match: exact
+            allow_call: true
+      # A public share link's holder: may look up that one share (the service checks which).
+      - name: 'share:guest'
+        permissions:
+          - uri: 'com.deskconn.share.info'
+            match: exact
             allow_call: true
       - name: 'xconnio:deskconn:app:web'
         permissions: &signup
@@ -169,6 +191,23 @@ realms:
           - uri: 'com.deskconn.coturn.credentials.create'
             match: exact
             allow_call: true
+          # Sharing, and opening what's shared with you. Not share.verify, authorize, release
+          # or sync: those are the router's and machines'.
+          - uri: 'com.deskconn.share.create'
+            match: exact
+            allow_call: true
+          - uri: 'com.deskconn.share.list'
+            match: exact
+            allow_call: true
+          - uri: 'com.deskconn.share.received'
+            match: exact
+            allow_call: true
+          - uri: 'com.deskconn.share.revoke'
+            match: exact
+            allow_call: true
+          - uri: 'com.deskconn.share.info'
+            match: exact
+            allow_call: true
 
 realm_source:
   control_realm: com.deskconn
@@ -179,9 +218,13 @@ realm_source:
   authentication:
     wampcra: com.deskconn.account.cra.verify
     cryptosign: com.deskconn.account.cryptosign.verify
+    # Needs XConn with ticket RPC authentication (xconn branch router-ticket-auth): older
+    # routers refuse this config, and deploy.sh then keeps the running one.
+    ticket: com.deskconn.share.verify
     control_roles:
       - 'user:cra'
       - 'user:cryptosign'
+      - 'share:guest'
     realm_roles:
       - name: 'user:member'
         permissions:
@@ -239,6 +282,14 @@ realm_source:
             allow_call: true
       - name: 'user:admin'
         permissions: *machine_admin
+      # A public link's holder (ticket), or a user the share names without access to the
+      # machine (account service's cryptosign.verify): may only open the share; the machine
+      # checks which.
+      - name: 'share:guest'
+        permissions:
+          - uri: 'com.deskconn.share.open'
+            match: exact
+            allow_call: true
     realm_machine_role:
       name: 'xconnio:deskconn:desktop:{authid}'
       permissions:
@@ -306,6 +357,18 @@ realm_source:
         - uri: 'com.deskconn.desktop.{authid}.notify'
           match: exact
           allow_register: true
+        - uri: 'com.deskconn.share.authorize'
+          match: exact
+          allow_call: true
+        - uri: 'com.deskconn.share.release'
+          match: exact
+          allow_call: true
+        - uri: 'com.deskconn.share.sync'
+          match: exact
+          allow_call: true
+        - uri: 'com.deskconn.desktop.{authid}.share.revoke'
+          match: exact
+          allow_subscribe: true
 
 transports:
   - type: rawsocket
@@ -338,6 +401,12 @@ authenticators:
       role: 'xconnio:deskconn:cloud:service:account'
       authorized_keys:
         - 'c98fb454dfda50be26b74818d3c20caf6810970b9de4a01fe5cd6282603400f1'
+    - authid: deskconn-share-service
+      realm: com.deskconn
+      role: 'xconnio:deskconn:cloud:service:share'
+      authorized_keys:
+        # Public key of the service's DESKCONN_SHARE_PRIVATE_KEY (wick keygen). Fill in before deploying.
+        - 'REPLACE_WITH_SHARE_SERVICE_PUBLIC_KEY'
     - authid: deskconn-web-app
       realm: com.deskconn
       role: 'xconnio:deskconn:app:web'

@@ -71,6 +71,9 @@ type CloudConfig struct {
 	ProcedureNotifyFormat string
 	NotifyCallerRole      string
 	OnNotify              func(context.Context, notify.Notification) error
+	// OnCloudSession, if set, runs on its own each time the cloud realm's session connects,
+	// with that session, the machine's ID and its credentials. ctx ends with the session.
+	OnCloudSession func(ctx context.Context, cloud *api.Session, machineID string, credentials *Credentials)
 }
 
 type cloudEvent struct {
@@ -400,6 +403,9 @@ func cloudCycle(
 	}
 	stopInitialization()
 	log.Infof("serving deskconn through the Deskconn Hub at quic://%s (realm %s)", config.Address, credentials.Realm)
+	if config.OnCloudSession != nil {
+		go config.OnCloudSession(ctx, cloud, machineID, credentials)
+	}
 	for {
 		select {
 		case <-ctx.Done():
