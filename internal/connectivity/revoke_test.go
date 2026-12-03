@@ -14,6 +14,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/xconnio/deskconn/internal/common"
 	app "github.com/xconnio/deskconn/internal/connectivity"
 	api "github.com/xconnio/xconn/bindings/go"
 	"github.com/xconnio/xconn/bindings/go/auth"
@@ -71,8 +72,12 @@ func TestRevokedUserIsCutOff(t *testing.T) {
 	cloudRouter, err := api.NewRouter(nil)
 	require.NoError(t, err)
 	defer cloudRouter.Close()
+	// A share's downloaders may call into the machine, as the Hub lets them.
+	guests := []api.RealmRole{{Name: common.RoleShareGuest, Permissions: []api.Permission{
+		{URI: "com.deskconn.", MatchPolicy: "prefix", AllowCall: true, DiscloseCaller: true}}}}
 	for _, realm := range []string{deviceRealm, cloudRealm} {
-		require.NoError(t, cloudRouter.AddRealm(realm, &api.RealmConfig{AutoDiscloseCaller: true, Meta: true}))
+		require.NoError(t, cloudRouter.AddRealm(realm, &api.RealmConfig{AutoDiscloseCaller: true, Meta: true,
+			Roles: guests}))
 	}
 	listener, err := api.NewServer(cloudRouter, cloudPolicy{}, nil).ListenQUIC(ctx, "127.0.0.1:0", nil)
 	require.NoError(t, err)
@@ -99,6 +104,10 @@ func TestRevokedUserIsCutOff(t *testing.T) {
 	require.NoError(t, localSession.Register("com.deskconn.echo", func(_ context.Context,
 		inv *api.Invocation) *api.Result {
 		return api.NewResult(inv.Args()...)
+	}).SendContext(ctx).Err)
+	require.NoError(t, localSession.Register(common.ProcedureShareOpen, func(context.Context,
+		*api.Invocation) *api.Result {
+		return api.NewResult("opened")
 	}).SendContext(ctx).Err)
 	require.NoError(t, localSession.Register("com.deskconn.hold", func(context.Context, *api.Invocation) *api.Result {
 		endpoint, worker := net.Pipe()
@@ -224,4 +233,17 @@ func TestRevokedUserIsCutOff(t *testing.T) {
 
 	requireEcho(t, carolStream)
 	require.NoError(t, carol.Call("com.deskconn.echo").Arg("hi").SendContext(ctx).Err)
+
+	// A share sent to Bob still opens: the Hub lets him in as its downloader, and the share
+	// service decides each download. That's all he can do, whatever the Hub lets through.
+	base, err := api.ConnectInMemoryBase(cloudRouter, deviceRealm, revokedUser, common.RoleShareGuest,
+		&serializers.CBORSerializer{}, 16)
+	require.NoError(t, err)
+	guest, err := api.NewSession(base, base.Serializer())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = guest.Close() })
+	require.Eventually(t, func() bool {
+		return guest.Call(common.ProcedureShareOpen).SendContext(ctx).Err == nil
+	}, 5*time.Second, time.Millisecond)
+	require.Error(t, guest.Call("com.deskconn.echo").Arg("hi").SendContext(ctx).Err)
 }

@@ -63,6 +63,10 @@ realms:
           - uri: 'com.deskconn.desktop.*.notify'
             match: wildcard
             allow_call: true
+          # Shares that stop when an account is deleted.
+          - uri: 'com.deskconn.desktop.*.share.revoke'
+            match: wildcard
+            allow_publish: true
       - name: 'xconnio:deskconn:cloud:service:share'
         permissions:
           - uri: 'com.deskconn.share.'
@@ -218,8 +222,6 @@ realm_source:
   authentication:
     wampcra: com.deskconn.account.cra.verify
     cryptosign: com.deskconn.account.cryptosign.verify
-    # Needs XConn with ticket RPC authentication (xconn branch router-ticket-auth): older
-    # routers refuse this config, and deploy.sh then keeps the running one.
     ticket: com.deskconn.share.verify
     control_roles:
       - 'user:cra'
@@ -282,9 +284,7 @@ realm_source:
             allow_call: true
       - name: 'user:admin'
         permissions: *machine_admin
-      # A public link's holder (ticket), or a user the share names without access to the
-      # machine (account service's cryptosign.verify): may only open the share; the machine
-      # checks which.
+      # A share's recipient: may only open it.
       - name: 'share:guest'
         permissions:
           - uri: 'com.deskconn.share.open'
@@ -405,8 +405,7 @@ authenticators:
       realm: com.deskconn
       role: 'xconnio:deskconn:cloud:service:share'
       authorized_keys:
-        # Public key of the service's DESKCONN_SHARE_PRIVATE_KEY (wick keygen). Fill in before deploying.
-        - 'REPLACE_WITH_SHARE_SERVICE_PUBLIC_KEY'
+        - '53f4d89fad822d4d75fe6d5577ab582b4086928216faea23fa6584cbd342baae'
     - authid: deskconn-web-app
       realm: com.deskconn
       role: 'xconnio:deskconn:app:web'

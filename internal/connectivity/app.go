@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/xconnio/deskconn/internal/common"
 	api "github.com/xconnio/xconn/bindings/go"
 	"github.com/xconnio/xconn/bindings/go/messages"
 	"github.com/xconnio/xconn/bindings/go/protocol"
@@ -23,7 +24,13 @@ type App struct {
 
 type appAuthorizer struct{}
 
-func (appAuthorizer) Authorize(_ api.BaseSession, message messages.Message) (bool, error) {
+func (appAuthorizer) Authorize(session api.BaseSession, message messages.Message) (bool, error) {
+	// A share's downloader opens shares, and nothing else, whatever the Hub lets through: it may
+	// be a former member, let back in only for that.
+	if session.AuthRole() == common.RoleShareGuest {
+		call, ok := message.(*messages.Call)
+		return ok && call.Procedure() == common.ProcedureShareOpen, nil
+	}
 	switch message.Type() {
 	case messages.MessageTypeCall, messages.MessageTypeRegister, messages.MessageTypeSubscribe:
 		return true, nil
@@ -78,8 +85,10 @@ func NewBridge(ctx context.Context, remote *api.Session, app *App) (*api.Bridge,
 	if app.NewSession != nil {
 		config.NewSession = func(_ context.Context, caller api.CallerIdentity) (*api.Session, error) {
 			// A caller whose access was revoked gets no session: what it still sends over a
-			// connection it opened before, such as through the Hub, goes nowhere.
-			if !app.Access.Allowed(caller.AuthID) {
+			// connection it opened before, such as through the Hub, goes nowhere. Except as a
+			// share's downloader: a former member a share was sent to logs in as that, and the
+			// share service decides each download.
+			if caller.AuthRole != common.RoleShareGuest && !app.Access.Allowed(caller.AuthID) {
 				return nil, fmt.Errorf("access of %s to this machine was revoked", caller.AuthID)
 			}
 			return app.NewSession(caller.AuthID, caller.AuthRole)

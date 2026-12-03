@@ -16,6 +16,7 @@ import (
 
 	"github.com/xconnio/deskconn/internal/common"
 	"github.com/xconnio/deskconn/internal/deskconn"
+	"github.com/xconnio/deskconn/internal/share"
 )
 
 type shareCommands struct {
@@ -72,14 +73,15 @@ func dispatchShareCommand(parsedCmd string, cmds *shareCommands, cfgDirectory st
 	switch parsedCmd {
 	case cmds.path.FullCommand():
 		machine, path := "", *cmds.pathTarget
-		if m, p := deskconn.ParseMachinePath(path); p != "" {
+		// C:\Users\me\f.txt is a path on this machine, not one on a machine called C.
+		if m, p := deskconn.ParseMachinePath(path); deskconn.IsRemotePath(path) && p != "" {
 			machine, path = m, p
 		}
-		exitOnErr(share(cfgDirectory, machine, path, "", cmds.pathRules))
+		exitOnErr(makeShare(cfgDirectory, machine, path, "", cmds.pathRules))
 	case cmds.secret.FullCommand():
 		secret, err := readShareSecret()
 		exitOnErr(err)
-		exitOnErr(share(cfgDirectory, "", "", secret, cmds.secretRules))
+		exitOnErr(makeShare(cfgDirectory, "", "", secret, cmds.secretRules))
 	case cmds.ls.FullCommand():
 		exitOnErr(listShares(cfgDirectory))
 	case cmds.revoke.FullCommand():
@@ -91,7 +93,7 @@ func dispatchShareCommand(parsedCmd string, cmds *shareCommands, cfgDirectory st
 	return true
 }
 
-func share(cfgDirectory, machine, path, secret string, rules *shareRuleFlags) error {
+func makeShare(cfgDirectory, machine, path, secret string, rules *shareRuleFlags) error {
 	options, err := rules.options()
 	if err != nil {
 		return err
@@ -101,8 +103,12 @@ func share(cfgDirectory, machine, path, secret string, rules *shareRuleFlags) er
 		return err
 	}
 	what := shared.Name
-	if shared.ContentType != common.ShareContentTypeSecret {
-		what = fmt.Sprintf("%s (%s, %s)", shared.Name, shared.ContentType, formatBytes(uint64(shared.Size))) //nolint:gosec
+	switch {
+	case shared.ContentType == common.ShareContentTypeSecret:
+	case shared.Size < 0: // a folder too big to add up
+		what = fmt.Sprintf("%s (%s)", shared.Name, shared.ContentType)
+	default:
+		what = fmt.Sprintf("%s (%s, %s)", shared.Name, shared.ContentType, formatBytes(uint64(shared.Size)))
 	}
 	who := "anyone with the link"
 	if len(options.Recipients) > 0 {
@@ -113,8 +119,8 @@ func share(cfgDirectory, machine, path, secret string, rules *shareRuleFlags) er
 	return nil
 }
 
-func (f *shareRuleFlags) options() (deskconn.ShareOptions, error) {
-	var options deskconn.ShareOptions
+func (f *shareRuleFlags) options() (share.Options, error) {
+	var options share.Options
 	for _, value := range *f.recipients {
 		for _, email := range strings.Split(value, ",") {
 			if email = strings.TrimSpace(email); email != "" {
@@ -178,7 +184,7 @@ func readShareSecret() (string, error) {
 		secret, err = term.ReadPassword(int(os.Stdin.Fd())) // #nosec
 		fmt.Fprint(os.Stderr, "\r\n")
 	} else {
-		secret, err = io.ReadAll(io.LimitReader(os.Stdin, common.ShareMaxSecret+1))
+		secret, err = io.ReadAll(io.LimitReader(os.Stdin, share.MaxSecret+1))
 	}
 	if err != nil {
 		return "", err
@@ -187,8 +193,8 @@ func readShareSecret() (string, error) {
 	switch {
 	case text == "":
 		return "", &usageError{msg: "the secret can't be empty"}
-	case len(text) > common.ShareMaxSecret:
-		return "", &usageError{msg: fmt.Sprintf("the secret can't be over %d bytes", common.ShareMaxSecret)}
+	case len(text) > share.MaxSecret:
+		return "", &usageError{msg: fmt.Sprintf("the secret can't be over %d bytes", share.MaxSecret)}
 	}
 	return text, nil
 }

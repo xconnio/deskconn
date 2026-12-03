@@ -9,6 +9,7 @@ import (
 	log "github.com/sirupsen/logrus"
 
 	"github.com/xconnio/deskconn/internal/common"
+	"github.com/xconnio/deskconn/internal/share"
 	"github.com/xconnio/deskconn/internal/terminal"
 	"github.com/xconnio/xconn/bindings/go"
 	"github.com/xconnio/xconn/bindings/go/protocol"
@@ -37,8 +38,8 @@ type Deskconn struct {
 	standaloneUsers *StandaloneUsers
 	// terminalAccess is who may use persistent terminals (see terminalaccess.go).
 	terminalAccess terminalAccess
-	// shares are the files, folders and secrets this machine shares (see share.go).
-	shares *shares
+	// shares are the files, folders and secrets this machine shares (see internal/share).
+	shares *share.Store
 }
 
 // ServeStandaloneUsers has Register serve the procedures that list, add and remove users,
@@ -64,7 +65,7 @@ func NewDeskconn(desktopEnvironment bool, cfgDirectory string) *Deskconn {
 		desktop:              desktopEnvironment,
 		vpn:                  newVPNServer(),
 		settings:             newSettings(cfgDirectory),
-		shares:               newShares(cfgDirectory),
+		shares:               share.NewStore(cfgDirectory),
 	}
 	d.shellSession.agentForward = d.agentForwardSessions
 	d.capabilities = newCapabilities(d.apps(), cfgDirectory)
@@ -141,7 +142,7 @@ func (d *Deskconn) handleSessionLeave(event *xconn.Event) {
 	d.keys.delete(sessionID)
 	d.mountHandles.closeSession(sessionID)
 	d.handleAppUnregister(sessionID)
-	d.shares.sessionLeft(sessionID)
+	d.shares.SessionLeft(sessionID)
 }
 
 func (d *Deskconn) handleKeyExchange(_ context.Context, inv *xconn.Invocation) *xconn.Result {
