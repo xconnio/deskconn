@@ -226,6 +226,15 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 	}
 	require.NoError(t, direct.Close())
 	require.NoError(t, direct.Connection().Close())
+	// A direct session doesn't go through the Hub, so it must outlive the device's Hub
+	// connection, e.g. when the Hub restarts.
+	survivor, err := api.ConnectWebRTCContext(ctx, directConfig)
+	require.NoError(t, err)
+	defer func() {
+		_ = survivor.Close()
+		_ = survivor.Connection().Close()
+	}()
+	require.NoError(t, survivor.Call("com.deskconn.echo").Arg("direct").SendContext(ctx).Err)
 
 	// A client of XConn's managed path reaches the device directly too, as it advertises with
 	// Expose, and gets the same procedures and streams there.
@@ -246,6 +255,18 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 	require.NoError(t, managed.Call("com.deskconn.echo").Arg("managed").SendContext(ctx).Err)
 	checkStream(managed)
 	require.NoError(t, managed.Close())
+	// One that stays on its direct path while the Hub goes away, below.
+	survivorConnection, err := api.DialQUICWithTLS(ctx, listener.Address, tlsConfig)
+	require.NoError(t, err)
+	defer survivorConnection.Close()
+	managedSurvivor, err := survivorConnection.OpenSession(ctx, deviceRealm, &api.Client{
+		Authenticator: bobAuthenticator, SerializerSpec: api.CBORSerializerSpec,
+		Direct: &api.DirectConfig{ICEServers: []api.WebRTCICEServer{}},
+	})
+	require.NoError(t, err)
+	defer managedSurvivor.Close()
+	require.Eventually(t, func() bool { return managedSurvivor.Path() == api.PathDirect },
+		10*time.Second, 10*time.Millisecond)
 	davePublic, davePrivate, err := auth.GenerateCryptoSignKeyPair()
 	require.NoError(t, err)
 	expired := time.Now().Add(-time.Minute).Unix()
@@ -291,7 +312,9 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 	require.Nil(t, revoked, "a removed key must not open a new direct session")
 	require.Error(t, err)
 	require.Regexp(t, rejectedSession, err.Error())
+	// The Hub goes away, as when it restarts: the device's and the client's connections to it end.
 	require.NoError(t, accepted.Close())
+	require.NoError(t, survivorConnection.Close())
 	reconnected, _, err := listener.AcceptConnection(ctx)
 	require.NoError(t, err)
 	defer reconnected.Close()
@@ -299,6 +322,15 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 		reply := caller.Call("com.deskconn.echo").Arg("reconnected").SendContext(ctx)
 		return reply.Err == nil && reply.ArgStringOr(0, "") == "reconnected"
 	}, 3*time.Second, time.Millisecond)
+	survived := survivor.Call("com.deskconn.echo").Arg("after hub restart").SendContext(ctx)
+	require.NoError(t, survived.Err, "a direct session must survive the Hub connection dropping")
+	require.Equal(t, "after hub restart", survived.ArgStringOr(0, ""))
+	require.True(t, managedSurvivor.Connected(), "a managed session lives on on its direct path")
+	require.Equal(t, api.PathDirect, managedSurvivor.Path())
+	survived = managedSurvivor.Call("com.deskconn.echo").Arg("managed after hub restart").SendContext(ctx)
+	require.NoError(t, survived.Err, "a managed session's direct path must survive the Hub going away")
+	require.Equal(t, "managed after hub restart", survived.ArgStringOr(0, ""))
+	checkStream(managedSurvivor)
 	require.NoError(t, service.Publish("detach.machine").Acknowledge(true).SendContext(ctx).Err)
 	require.Eventually(
 		t,
