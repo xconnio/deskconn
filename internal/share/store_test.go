@@ -85,6 +85,10 @@ func (f *shareService) register(t *testing.T, session *xconn.Session) {
 			}
 			id, _ := inv.ArgString(0)
 			recipient, _ := inv.ArgString(1)
+			// As the share service does: a named share's key must be a recipient's, or nothing is counted.
+			if key, err := inv.KwargString("client_key"); err == nil && !slices.Contains(f.recipientKeys, key) {
+				return xconn.NewResultError(common.ErrNotAuthorized)
+			}
 			f.authorized = append(f.authorized, id+" "+recipient)
 			return xconn.NewResult(map[string]any{"recipient_keys": f.recipientKeys,
 				"download": len(f.authorized), "limited": f.limited})
@@ -464,7 +468,8 @@ func TestNamedShareSignatures(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "for you", string(data))
 
-	// A key that isn't the recipient's, or a signature that doesn't match, is refused.
+	// A key that isn't the recipient's, or a signature that doesn't match, is refused, and not
+	// counted: over a direct connection anyone may claim to be a@example.com.
 	_, stranger, err := ed25519.GenerateKey(nil)
 	require.NoError(t, err)
 	other := r.downloader("a@example.com", nil)
@@ -475,6 +480,9 @@ func TestNamedShareSignatures(t *testing.T) {
 	forged.loginKey, forged.tamper = recipientKey, func(m *common.ShareOpenMsg) { m.PublicKey[0] ^= 1 }
 	_, err = forged.open(t, id)
 	require.EqualError(t, err, common.ErrNotAuthorized)
+	r.service.mu.Lock()
+	require.Len(t, r.service.authorized, 1, "only the recipient's download was counted")
+	r.service.mu.Unlock()
 
 	// The share service's refusals reach the downloader.
 	r.service.mu.Lock()
@@ -776,4 +784,31 @@ func TestDownloadOfALeftSessionIsGivenBack(t *testing.T) {
 		_, released := r.service.calls()
 		return slices.Equal(released, []string{id + " 1"})
 	}, 5*time.Second, 20*time.Millisecond)
+}
+
+// A share's downloaders may connect to the machine directly: a public share's with its link's
+// ticket, while it's served; a named share's with their own key, checked by share.open.
+func TestShareStoreLetsDownloadersConnect(t *testing.T) {
+	r := newRig(t)
+	path := filepath.Join(tempDirInHome(t), "a.txt")
+	require.NoError(t, os.WriteFile(path, []byte("a"), 0600))
+	keys := publicShareKeys(t)
+	public := newShareID(t)
+	_, err := r.add(common.ShareAdd{ID: public, Path: path,
+		AuthTokenHash: keys.AuthTokenHash, ContentKey: keys.ContentKey})
+	require.NoError(t, err)
+
+	require.True(t, r.store.TicketValid(public, keys.Ticket))
+	require.False(t, r.store.TicketValid(public, keys.Ticket+"x"))
+	require.False(t, r.store.TicketValid(newShareID(t), keys.Ticket), "not a share here")
+	require.False(t, r.store.ServesNamed())
+
+	named := newShareID(t)
+	_, err = r.add(common.ShareAdd{ID: named, ContentType: common.ShareContentTypeFile, Path: path})
+	require.NoError(t, err)
+	require.True(t, r.store.ServesNamed())
+	require.False(t, r.store.TicketValid(named, ""), "a named share has no ticket")
+
+	require.True(t, r.store.RemoveAddedBy(public, "owner@example.com"))
+	require.False(t, r.store.TicketValid(public, keys.Ticket), "no longer served")
 }

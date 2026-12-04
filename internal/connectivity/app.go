@@ -20,6 +20,8 @@ type App struct {
 	DatagramChannel func(string, *api.WebRTCDataChannel)
 	// Access, if set, follows revocations of users' access (see CloudConfig.TopicAccessRevokedFormat).
 	Access *Access
+	// ShareGuests, if set, lets share downloaders connect directly (shareguest.go).
+	ShareGuests ShareGuests
 }
 
 type appAuthorizer struct{}

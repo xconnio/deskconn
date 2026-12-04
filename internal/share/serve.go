@@ -179,8 +179,20 @@ func (s *Store) Serve(stream net.Conn, session uint64, authid string, host Host)
 		}
 	}
 
+	// A named share's downloader proves the key it names before anything is counted: a direct
+	// login lets in any key while a named share is served, so the authid alone proves nothing.
+	// The share service then counts it only if the key is a recipient's.
+	named := record.AuthTokenHash == ""
+	clientKey := ""
+	if named {
+		if !signedByRecipient(open, []string{open.ClientKey}) {
+			refuse(common.ErrNotAuthorized, "the key exchange isn't signed by a key of a recipient")
+			return
+		}
+		clientKey = open.ClientKey
+	}
 	key := downloadKey{session: session, shareID: record.ID}
-	download, err := s.begin(key, authid)
+	download, err := s.begin(key, authid, clientKey)
 	if err != nil {
 		var wampErr *xconn.Error
 		if errors.As(err, &wampErr) {
@@ -191,7 +203,6 @@ func (s *Store) Serve(stream net.Conn, session uint64, authid string, host Host)
 		return
 	}
 
-	named := record.AuthTokenHash == ""
 	if named && !signedByRecipient(open, download.recipientKeys) {
 		refuse(common.ErrNotAuthorized, "the key exchange isn't signed by a key of a recipient")
 		return

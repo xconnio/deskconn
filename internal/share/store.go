@@ -2,6 +2,7 @@ package share
 
 import (
 	"crypto/ed25519"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"net"
@@ -199,6 +200,29 @@ func (s *Store) RemoveAddedBy(id, authid string) bool {
 	}
 	s.remove(id)
 	return true
+}
+
+// TicketValid reports whether ticket is the link's ticket of public share id, served here: its
+// holder may connect to this machine directly (WebRTC), to download it.
+func (s *Store) TicketValid(id, ticket string) bool {
+	s.mu.Lock()
+	record := s.byID[id]
+	s.mu.Unlock()
+	return record != nil && record.AuthTokenHash != "" &&
+		subtle.ConstantTimeCompare([]byte(TicketHash(ticket)), []byte(record.AuthTokenHash)) == 1
+}
+
+// ServesNamed reports whether a share to named users is served here: they may connect to this
+// machine directly (WebRTC), and share.open checks each is a recipient.
+func (s *Store) ServesNamed() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, record := range s.byID {
+		if record.AuthTokenHash == "" {
+			return true
+		}
+	}
+	return false
 }
 
 // scheduleExpiryLocked has dropExpired run when the next share ends: no timer while none does,

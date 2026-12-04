@@ -161,6 +161,7 @@ func runUserd(flags userdFlags, standalone bool) {
 		Prefixes:        append([]string{common.ProcedurePrefix, common.ProcedureAdminPrefix}, common.AppPrefixes()...),
 		DatagramChannel: deskconnApis.HandleDatagramChannel,
 		Access:          access,
+		ShareGuests:     deskconnApis.ShareGuests(),
 	}
 	xconnDone := make(chan struct{})
 	common.SafeGo(func() {

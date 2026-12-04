@@ -14,6 +14,7 @@ import (
 
 	log "github.com/sirupsen/logrus"
 
+	"github.com/xconnio/deskconn/internal/common"
 	"github.com/xconnio/deskconn/internal/notify"
 	api "github.com/xconnio/xconn/bindings/go"
 	"github.com/xconnio/xconn/bindings/go/auth"
@@ -136,6 +137,10 @@ func NewDeviceRouter(realm string) (*api.Router, error) {
 		{Name: "owner", Permissions: permissions},
 		{Name: "admin", Permissions: permissions},
 		{Name: "member", Permissions: permissions},
+		// A share's downloader, connected directly: share.open only (ShareGuests).
+		{Name: common.RoleShareGuest, Permissions: []api.Permission{
+			{URI: common.ProcedureShareOpen, MatchPolicy: protocol.MatchExact, AllowCall: true},
+		}},
 	}}); err != nil {
 		router.Close()
 		return nil, err
@@ -406,8 +411,9 @@ func cloudCycle(
 		servers = DefaultICEServers()
 	}
 	configureDatagrams(provider, app)
+	logins := newDirectAuthenticator(policy, app.ShareGuests)
 	if err = provider.SetupContext(initialization, &api.WebRTCProviderConfig{
-		Session: device, Router: router, Authenticator: policy, ICEServers: servers,
+		Session: device, Router: router, Authenticator: logins, ICEServers: servers,
 		ProcedureHandleOffer: ProcedureWebRTCOffer, TopicHandleRemoteCandidates: TopicAnswererOnCandidate,
 		TopicPublishLocalCandidate: TopicOffererOnCandidate,
 	}); err != nil {
@@ -417,7 +423,7 @@ func cloudCycle(
 	// Clients' sessions find and connect to this one through XConn's io.xconn.peer.* signaling;
 	// the provider above keeps com.deskconn.webrtc.* for older clients, direct mode and VPN. A
 	// Hub that doesn't allow the new signaling yet leaves clients on the routed path.
-	endpoint, err := device.Expose(parent, router, &api.ExposeConfig{Authenticator: policy, ICEServers: servers})
+	endpoint, err := device.Expose(parent, router, &api.ExposeConfig{Authenticator: logins, ICEServers: servers})
 	if err != nil {
 		log.Printf("advertise direct connections: %v", err)
 	} else {
