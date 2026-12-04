@@ -77,10 +77,14 @@ func (p processTracker) release() {
 	}
 }
 
-// handleSignals keeps the worker running through interrupts meant for whatever started it.
-func handleSignals(func()) (stop func()) {
+// catchTerminate catches nothing: no signal terminates a Windows worker.
+func catchTerminate() (terminated <-chan os.Signal, stop func()) {
+	return nil, func() {}
+}
+
+// ignoreSignals keeps the worker running through interrupts meant for whatever started it.
+func ignoreSignals() {
 	signal.Ignore(os.Interrupt)
-	return func() {}
 }
 
 // checkOwner isn't needed on Windows: the terminals directory is under the user's profile.

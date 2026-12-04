@@ -45,21 +45,19 @@ func signalGroup(pid int, sig syscall.Signal) {
 	}
 }
 
-// handleSignals keeps the worker running through hangups and interrupts meant for whatever
-// started it, and terminates the session on SIGTERM, as the system stopping it.
-func handleSignals(terminate func()) (stop func()) {
-	signal.Ignore(syscall.SIGHUP, syscall.SIGINT, syscall.SIGPIPE)
+// catchTerminate catches SIGTERM, the system stopping the worker, from before its session
+// is announced, so the session is terminated rather than the worker killed with its record
+// left behind. The shell starts with it at its default: a caught signal isn't inherited.
+func catchTerminate() (terminated <-chan os.Signal, stop func()) {
 	ch := make(chan os.Signal, 1)
 	signal.Notify(ch, syscall.SIGTERM)
-	done := make(chan struct{})
-	go func() {
-		select {
-		case <-ch:
-			terminate()
-		case <-done:
-		}
-	}()
-	return func() { signal.Stop(ch); close(done) }
+	return ch, func() { signal.Stop(ch) }
+}
+
+// ignoreSignals keeps the worker running through hangups and interrupts meant for whatever
+// started it. Only once the shell has started: it would inherit them ignored.
+func ignoreSignals() {
+	signal.Ignore(syscall.SIGHUP, syscall.SIGINT, syscall.SIGPIPE)
 }
 
 // checkOwner refuses a file another user owns.
