@@ -79,6 +79,10 @@ realms:
           - uri: 'wamp.session.count'
             match: exact
             allow_call: true
+          # Registering the share site's key once its sign-in is redeemed.
+          - uri: 'com.deskconn.account.share.principal.add'
+            match: exact
+            allow_call: true
       # A public share link's holder: may look up that one share (the service checks which).
       - name: 'share:guest'
         permissions:
@@ -110,6 +114,10 @@ realms:
             match: exact
             allow_call: true
           - uri: 'com.deskconn.account.login.cli.poll'
+            match: exact
+            allow_call: true
+          # The share site redeeming its sign-in code (deskconn-share's SPEC.md).
+          - uri: 'com.deskconn.share.signin.redeem'
             match: exact
             allow_call: true
       - name: 'xconnio:deskconn:ci'
@@ -210,6 +218,9 @@ realms:
             match: exact
             allow_call: true
           - uri: 'com.deskconn.share.info'
+            match: exact
+            allow_call: true
+          - uri: 'com.deskconn.share.signin.authorize'
             match: exact
             allow_call: true
 
