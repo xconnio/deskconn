@@ -380,7 +380,6 @@ func downloadAndInstallUpdate(downloadURL string) error {
 	defer gzipReader.Close()
 
 	tarReader := tar.NewReader(gzipReader)
-	fmt.Println("Extracting update archive...")
 
 	homeDir, err := os.UserHomeDir()
 	if err != nil {
@@ -408,7 +407,6 @@ func downloadAndInstallUpdate(downloadURL string) error {
 		if header.Typeflag != tar.TypeReg || filepath.Base(header.Name) != binaryName {
 			continue
 		}
-		fmt.Printf("Installing %s...\n", binaryName)
 		if err := installBinaryFromReader(tarReader, filepath.Join(execDir, binaryName), 0755); err != nil {
 			return err
 		}
@@ -517,6 +515,8 @@ func installBinaryFromReader(src io.Reader, dst string, mode os.FileMode) error 
 		return fmt.Errorf("failed to close %s: %w", dst, err)
 	}
 
+	// The archive streams from the download, so the binary is only installed once it's all here.
+	fmt.Printf("Installing %s...\n", filepath.Base(dst))
 	if err := os.Rename(tmpPath, dst); err != nil {
 		return fmt.Errorf("failed to install %s: %w", dst, err)
 	}
