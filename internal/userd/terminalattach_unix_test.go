@@ -133,6 +133,20 @@ func (c *cliTerminal) waitFor(t *testing.T, pattern string) string {
 	return match[len(match)-1]
 }
 
+// settled waits for the shell to stop writing, as once its prompt is out: zsh writes it in
+// pieces, and output still on its way when the attachment moves is redrawn after.
+func (c *cliTerminal) settled(t *testing.T) {
+	t.Helper()
+	last, since := -1, time.Now()
+	require.Eventually(t, func() bool {
+		if n := len(c.output.String()); n != last {
+			last, since = n, time.Now()
+			return false
+		}
+		return time.Since(since) >= 300*time.Millisecond
+	}, terminalWait, 20*time.Millisecond, "the shell stops writing")
+}
+
 func (c *cliTerminal) pid(t *testing.T, marker string) int {
 	t.Helper()
 	c.typeKeys(t, "echo "+marker+"=$$\n")
@@ -218,6 +232,7 @@ func TestCLIMovesToDirectPath(t *testing.T) {
 	pid := c.pid(t, "routed")
 	c.typeKeys(t, "for i in $(seq 1 100); do echo history-$i; done\n")
 	c.waitFor(t, `history-100\r\n`)
+	c.settled(t)
 
 	// A direct path is there: the attachment moves to it, and keys typed meanwhile follow.
 	dialing := make(chan struct{})

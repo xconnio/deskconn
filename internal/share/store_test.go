@@ -273,7 +273,11 @@ func (d *downloader) open(t *testing.T, shareID string) (*openShare, error) {
 	}
 	require.NoError(t, common.WriteMsg(conn, msg))
 	opened := &openShare{conn: conn}
-	require.NoError(t, common.ReadMsg(conn, &opened.reply))
+	// An error, not a failure: a revoke closes a stream that's still being opened too.
+	if err := common.ReadMsg(conn, &opened.reply); err != nil {
+		_ = conn.Close()
+		return opened, err
+	}
 	if opened.reply.Error != "" {
 		return opened, fmt.Errorf("%s", opened.reply.Error)
 	}
