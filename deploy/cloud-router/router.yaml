@@ -315,11 +315,14 @@ realm_source:
           match: prefix
           allow: [call]
       'user:admin': *machine_admin
-      # A share's recipient: may only open it.
+      # A share's recipient: may only set up a direct (WebRTC) connection to the machine, and
+      # open the share over it (share.open): the download's bytes never go through the router.
       'share:guest':
-        - uri: 'com.deskconn.share.open'
+        - uri: 'com.deskconn.webrtc.offer'
           match: exact
           allow: [call]
+        - *machine_publish_candidate
+        - *machine_subscribe_candidate
     realm_machine_role:
       name: 'xconnio:deskconn:desktop:{authid}'
       permissions:

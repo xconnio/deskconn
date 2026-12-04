@@ -13,6 +13,9 @@ import (
 
 // Shares: the daemon's procedures for them, served by the share package.
 
+// ShareGuests lets this machine's share downloaders connect to it directly (connectivity.ShareGuests).
+func (d *Deskconn) ShareGuests() *share.Store { return d.shares }
+
 // OnCloudSession follows the share service for as long as the cloud session is up.
 func (d *Deskconn) OnCloudSession(ctx context.Context, cloud *xconn.Session, machineID string,
 	credentials *connectivity.Credentials) {

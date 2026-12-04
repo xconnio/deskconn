@@ -93,7 +93,9 @@ func (s *Store) cloudSession() (*xconn.Session, ed25519.PrivateKey, error) {
 }
 
 // begin starts or joins key's download. Its first stream asks the share service, which counts it.
-func (s *Store) begin(key downloadKey, authid string) (*activeDownload, error) {
+// clientKey, for a named share, is the key the downloader signed with: the share service counts
+// the download only if it's one of authid's.
+func (s *Store) begin(key downloadKey, authid, clientKey string) (*activeDownload, error) {
 	s.mu.Lock()
 	previous := s.downloads[key]
 	if previous != nil && time.Now().Before(previous.expires) {
@@ -117,7 +119,11 @@ func (s *Store) begin(key downloadKey, authid string) (*activeDownload, error) {
 	// ponytail: an authorize whose answer is lost was counted, and isn't given back (which count
 	// would it name?): a one-time share is used up unseen. A download id the service keeps, per
 	// download, would fix it; it needs a table.
-	result := cloud.Call(common.ProcedureShareAuthorize).Args(key.shareID, authid).SendContext(ctx)
+	call := cloud.Call(common.ProcedureShareAuthorize).Args(key.shareID, authid)
+	if clientKey != "" {
+		call = call.Kwarg("client_key", clientKey)
+	}
+	result := call.SendContext(ctx)
 	if result.Err != nil {
 		return nil, result.Err
 	}

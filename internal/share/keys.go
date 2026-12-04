@@ -34,8 +34,13 @@ func DeriveKeys(secret []byte) (*Keys, error) {
 		return nil, err
 	}
 	ticket := base64.RawURLEncoding.EncodeToString(auth)
+	return &Keys{Ticket: ticket, AuthTokenHash: TicketHash(ticket), ContentKey: contentKey}, nil
+}
+
+// TicketHash is the hash the share service keeps of a public share's ticket.
+func TicketHash(ticket string) string {
 	hash := sha256.Sum256([]byte(ticket))
-	return &Keys{Ticket: ticket, AuthTokenHash: hex.EncodeToString(hash[:]), ContentKey: contentKey}, nil
+	return hex.EncodeToString(hash[:])
 }
 
 // ID is the share ID the share service knows a share by, from its 16 bytes.
