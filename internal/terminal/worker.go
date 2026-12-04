@@ -186,6 +186,9 @@ func (a *attachment) writeLoop() {
 // reports readiness on stdout and serves the session until its shell exits or it's
 // terminated.
 func RunWorker(stdin io.Reader, stdout io.WriteCloser) error {
+	// Caught before the session is announced: a SIGTERM right after must still end it.
+	terminated, stopSignals := catchTerminate()
+	defer stopSignals()
 	var spec Spec
 	err := json.NewDecoder(stdin).Decode(&spec)
 	if err == nil {
@@ -205,7 +208,7 @@ func RunWorker(stdin io.Reader, stdout io.WriteCloser) error {
 	}
 	_, _ = fmt.Fprintln(stdout, readyLine)
 	_ = stdout.Close()
-	w.serve()
+	w.serve(terminated)
 	return nil
 }
 
@@ -294,10 +297,18 @@ func (w *worker) closePty() {
 	w.closePTY.Do(func() { _ = w.ptmx.Close() })
 }
 
-// serve serves the session until it ends.
-func (w *worker) serve() {
-	stopSignals := handleSignals(w.terminate)
-	defer stopSignals()
+// serve serves the session until it ends, terminating it once terminated delivers.
+func (w *worker) serve(terminated <-chan os.Signal) {
+	ignoreSignals()
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		select {
+		case <-terminated:
+			w.terminate()
+		case <-done:
+		}
+	}()
 	go w.acceptLoop()
 	w.readOutput()
 	w.finish()
