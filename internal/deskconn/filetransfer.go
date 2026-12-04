@@ -256,17 +256,12 @@ func UploadViaDaemon(directory, realm, source, destination, mode string, streams
 
 	call := session.Call(common.ProcedureProxyUpload).
 		Args(realm, source, destination, max(streams, 0), progress != nil, mode)
-	if progress != nil {
-		call.ProgressReceiver(func(result *xconn.Result) {
-			_, _ = io.WriteString(progress, result.ArgStringOr(0, ""))
-		})
-	}
 	// XConn's RPC cancellation or session close can wait on its native runtime.
 	// Let the CLI exit on Ctrl+C so closing its socket also interrupts the daemon.
 	done := make(chan error, 1)
 	go func() {
 		defer session.Close()
-		done <- call.SendContext(ctx).Err
+		done <- sendWithProgress(ctx, call, progress)
 	}()
 	select {
 	case <-ctx.Done():
@@ -276,6 +271,28 @@ func UploadViaDaemon(directory, realm, source, destination, mode string, streams
 			return ctx.Err()
 		}
 		return err
+	}
+}
+
+// sendWithProgress makes call, writing the text of each progress update to progress if set.
+func sendWithProgress(ctx context.Context, call *xconn.CallRequest, progress io.Writer) error {
+	if progress == nil {
+		return call.SendContext(ctx).Err
+	}
+	stream, err := call.StreamContext(ctx)
+	if err != nil {
+		return err
+	}
+	defer stream.Close()
+	for {
+		result, err := stream.Receive(ctx)
+		if err != nil {
+			return err
+		}
+		if !result.Progress() {
+			return nil
+		}
+		_, _ = io.WriteString(progress, result.ArgStringOr(0, ""))
 	}
 }
 

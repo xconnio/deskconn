@@ -341,14 +341,25 @@ func TestCapabilitiesWatch(t *testing.T) {
 
 	updates := make(chan []listedApp, 10)
 	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan *xconn.Result, 1)
+	done := make(chan error, 1)
 	go func() {
-		done <- caller.Call(common.ProcedureCapabilitiesWatch).ProgressReceiver(func(r *xconn.Result) {
+		watch, err := caller.Call(common.ProcedureCapabilitiesWatch).StreamContext(ctx)
+		if err != nil {
+			done <- err
+			return
+		}
+		defer watch.Close()
+		for {
+			r, err := watch.Receive(ctx)
+			if err != nil {
+				done <- err
+				return
+			}
 			data, _ := json.Marshal(r.Args[0])
 			var apps []listedApp
 			_ = json.Unmarshal(data, &apps)
 			updates <- apps
-		}).SendContext(ctx)
+		}
 	}()
 	next := func() []listedApp {
 		t.Helper()

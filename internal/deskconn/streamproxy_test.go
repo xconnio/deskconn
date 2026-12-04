@@ -117,22 +117,14 @@ func TestDaemonStreamsTransferFiles(t *testing.T) {
 
 func TestDaemonUploadsLocalFileByPath(t *testing.T) {
 	directory, _ := startStreamProxy(t)
-	session, err := xconnd.ConnectDaemon(t.Context(), directory)
-	require.NoError(t, err)
-	defer session.Close()
-
 	source := filepath.Join(t.TempDir(), "source.bin")
 	content := bytes.Repeat([]byte("deskconn"), 500_000)
 	require.NoError(t, os.WriteFile(source, content, 0600))
 	destination := filepath.Join(t.TempDir(), "uploaded.bin")
 
 	var progress bytes.Buffer
-	result := session.Call(common.ProcedureProxyUpload).
-		Args(streamProxyTestRealm, source, destination, 2, true).
-		ProgressReceiver(func(result *xconn.Result) {
-			progress.WriteString(result.ArgStringOr(0, ""))
-		}).SendContext(t.Context())
-	require.NoError(t, result.Err)
+	require.NoError(t, deskconn.UploadViaDaemon(directory, streamProxyTestRealm, source, destination, "", 2,
+		&progress))
 	require.Contains(t, progress.String(), "source.bin")
 	uploaded, err := os.ReadFile(destination)
 	require.NoError(t, err)

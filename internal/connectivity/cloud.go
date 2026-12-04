@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"sync"
@@ -198,8 +199,19 @@ func runAttached(
 		return false, fmt.Errorf("cloud retry interval must be positive and at most 30 seconds")
 	}
 	initial := delay
+	// Direct peers don't go through the Hub: the WebRTC provider and endpoint that accepted
+	// them keep serving them after the cloud session that signaled them ends, e.g. when the
+	// Hub restarts, and are closed only when the machine stops or detaches.
+	var direct []io.Closer
+	defer func() {
+		for _, closer := range direct {
+			_ = closer.Close()
+		}
+	}()
+	keepDirect := func(closer io.Closer) { direct = append(direct, closer) }
 	for {
-		detached, cycleError := cloudCycle(ctx, app, config, credentials, machineID, router, policy, endSessions)
+		detached, cycleError := cloudCycle(ctx, app, config, credentials, machineID, router, policy, endSessions,
+			keepDirect)
 		if ctx.Err() != nil {
 			return false, nil
 		}
@@ -237,6 +249,7 @@ func cloudCycle(
 	router *api.Router,
 	policy *Authenticator,
 	endSessions func(context.Context, []string),
+	keepDirect func(io.Closer),
 ) (detached bool, cycleError error) {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
@@ -347,6 +360,14 @@ func cloudCycle(
 		listed[principal.AuthID] = true
 	}
 	previous := policy.authIDs()
+	// Direct sessions outlive the Hub connection, so a role changed while it was down ends
+	// what the user has open with the old one, as a role change event does.
+	var ended []string
+	for _, principal := range principals {
+		if role, exists := policy.role(principal.AuthID); exists && role != principal.AuthRole {
+			ended = append(ended, principal.AuthID)
+		}
+	}
 	policy.SetPrincipals(principals)
 	if err = WritePrincipalsToFile(config.PrincipalsFile, principals); err != nil {
 		return false, err
@@ -357,8 +378,9 @@ func cloudCycle(
 		if err = app.Access.Listed(listed, previous); err != nil {
 			return false, err
 		}
-		endSessions(initialization, unlisted(listed, previous))
+		ended = append(ended, unlisted(listed, previous)...)
 	}
+	endSessions(initialization, ended)
 	if config.ProcedureNotifyFormat != "" && config.OnNotify != nil {
 		unregister, err := registerNotify(initialization, cloud, fmt.Sprintf(config.ProcedureNotifyFormat, machineID),
 			config.NotifyCallerRole, config.OnNotify)
@@ -391,15 +413,15 @@ func cloudCycle(
 	}); err != nil {
 		return false, err
 	}
-	defer provider.Close()
+	keepDirect(provider)
 	// Clients' sessions find and connect to this one through XConn's io.xconn.peer.* signaling;
 	// the provider above keeps com.deskconn.webrtc.* for older clients, direct mode and VPN. A
 	// Hub that doesn't allow the new signaling yet leaves clients on the routed path.
-	endpoint, err := device.Expose(ctx, router, &api.ExposeConfig{Authenticator: policy, ICEServers: servers})
+	endpoint, err := device.Expose(parent, router, &api.ExposeConfig{Authenticator: policy, ICEServers: servers})
 	if err != nil {
 		log.Printf("advertise direct connections: %v", err)
 	} else {
-		defer func() { _ = endpoint.Close() }()
+		keepDirect(endpoint)
 	}
 	stopInitialization()
 	log.Infof("serving deskconn through the Deskconn Hub at quic://%s (realm %s)", config.Address, credentials.Realm)

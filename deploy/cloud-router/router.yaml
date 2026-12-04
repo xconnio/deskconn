@@ -1,228 +1,251 @@
 # Production configuration for the Deskconn Cloud Router.
 version: '1'
+loglevel: info
 
-config:
-  loglevel: info
+listen:
+  # The account service, on the deskconn Docker network: Compose publishes it on the host's
+  # loopback only.
+  rawsocket: 0.0.0.0:8084
+  quic:
+    address: 0.0.0.0:8081
+    cert: /etc/letsencrypt/live/api.deskconn.com/fullchain.pem
+    key: /etc/letsencrypt/live/api.deskconn.com/privkey.pem
+  webtransport:
+    address: 0.0.0.0:8082
+    path: /wamp
+    cert: /etc/letsencrypt/live/api.deskconn.com/fullchain.pem
+    key: /etc/letsencrypt/live/api.deskconn.com/privkey.pem
 
 realms:
-  - name: com.deskconn
+  com.deskconn:
     meta_api: true
     disclose_caller: true
+    # The CLI before the user signs in: its role may only start a browser login and poll it.
+    anonymous_role: 'xconnio:deskconn:app:cli'
+    anonymous_authid: deskconn-cli
     roles:
-      - name: 'xconnio:deskconn:router'
-        permissions:
-          - uri: 'com.deskconn.realm.list'
-            match: exact
-            allow_call: true
-          - uri: 'com.deskconn.account.cra.verify'
-            match: exact
-            allow_call: true
-          - uri: 'com.deskconn.account.cryptosign.verify'
-            match: exact
-            allow_call: true
-          - uri: 'com.deskconn.realm.add'
-            match: exact
-            allow_register: true
-          - uri: 'com.deskconn.realm.remove'
-            match: exact
-            allow_register: true
-          # A public share link's ticket (deskconn-share's SPEC.md).
-          - uri: 'com.deskconn.share.verify'
-            match: exact
-            allow_call: true
-      - name: 'xconnio:deskconn:cloud:service:account'
-        permissions:
-          - uri: 'com.deskconn.'
-            match: prefix
-            allow_register: true
-          - uri: 'com.deskconn.realm.add'
-            match: exact
-            allow_call: true
-          - uri: 'com.deskconn.realm.remove'
-            match: exact
-            allow_call: true
-          - uri: 'wamp.session.kill_by_authid'
-            match: exact
-            allow_call: true
-          - uri: 'com.deskconn.desktop.*.key.add'
-            match: wildcard
-            allow_publish: true
-          - uri: 'com.deskconn.desktop.*.key.remove'
-            match: wildcard
-            allow_publish: true
-          - uri: 'com.deskconn.desktop.*.access.revoke'
-            match: wildcard
-            allow_publish: true
-          - uri: 'com.deskconn.desktop.*.access.role'
-            match: wildcard
-            allow_publish: true
-          - uri: 'com.deskconn.desktop.*.detach'
-            match: wildcard
-            allow_publish: true
-          # Shows a user's notification on their machines: each registers its own.
-          - uri: 'com.deskconn.desktop.*.notify'
-            match: wildcard
-            allow_call: true
-          # Shares that stop when an account is deleted.
-          - uri: 'com.deskconn.desktop.*.share.revoke'
-            match: wildcard
-            allow_publish: true
-      - name: 'xconnio:deskconn:cloud:service:share'
-        permissions:
-          - uri: 'com.deskconn.share.'
-            match: prefix
-            allow_register: true
-          - uri: 'com.deskconn.desktop.*.share.revoke'
-            match: wildcard
-            allow_publish: true
-          # Whether a share's machine is online.
-          - uri: 'wamp.session.count'
-            match: exact
-            allow_call: true
-          # Registering the share site's key once its sign-in is redeemed.
-          - uri: 'com.deskconn.account.share.principal.add'
-            match: exact
-            allow_call: true
+      'xconnio:deskconn:router':
+        - uri: 'com.deskconn.realm.list'
+          match: exact
+          allow: [call]
+        - uri: 'com.deskconn.account.cra.verify'
+          match: exact
+          allow: [call]
+        - uri: 'com.deskconn.account.cryptosign.verify'
+          match: exact
+          allow: [call]
+        - uri: 'com.deskconn.realm.add'
+          match: exact
+          allow: [register]
+        - uri: 'com.deskconn.realm.remove'
+          match: exact
+          allow: [register]
+        # A public share link's ticket (deskconn-share's SPEC.md).
+        - uri: 'com.deskconn.share.verify'
+          match: exact
+          allow: [call]
+      'xconnio:deskconn:cloud:service:account':
+        - uri: 'com.deskconn.'
+          match: prefix
+          allow: [register]
+        - uri: 'com.deskconn.realm.add'
+          match: exact
+          allow: [call]
+        - uri: 'com.deskconn.realm.remove'
+          match: exact
+          allow: [call]
+        - uri: 'wamp.session.kill_by_authid'
+          match: exact
+          allow: [call]
+        - uri: 'com.deskconn.desktop.*.key.add'
+          match: wildcard
+          allow: [publish]
+        - uri: 'com.deskconn.desktop.*.key.remove'
+          match: wildcard
+          allow: [publish]
+        - uri: 'com.deskconn.desktop.*.access.revoke'
+          match: wildcard
+          allow: [publish]
+        - uri: 'com.deskconn.desktop.*.access.role'
+          match: wildcard
+          allow: [publish]
+        - uri: 'com.deskconn.desktop.*.detach'
+          match: wildcard
+          allow: [publish]
+        # Shows a user's notification on their machines: each registers its own.
+        - uri: 'com.deskconn.desktop.*.notify'
+          match: wildcard
+          allow: [call]
+        # Shares that stop when an account is deleted.
+        - uri: 'com.deskconn.desktop.*.share.revoke'
+          match: wildcard
+          allow: [publish]
+      'xconnio:deskconn:cloud:service:share':
+        - uri: 'com.deskconn.share.'
+          match: prefix
+          allow: [register]
+        - uri: 'com.deskconn.desktop.*.share.revoke'
+          match: wildcard
+          allow: [publish]
+        # Whether a share's machine is online.
+        - uri: 'wamp.session.count'
+          match: exact
+          allow: [call]
+        # Registering the share site's key once its sign-in is redeemed.
+        - uri: 'com.deskconn.account.share.principal.add'
+          match: exact
+          allow: [call]
       # A public share link's holder: may look up that one share (the service checks which).
-      - name: 'share:guest'
-        permissions:
-          - uri: 'com.deskconn.share.info'
-            match: exact
-            allow_call: true
-      - name: 'xconnio:deskconn:app:web'
-        permissions: &signup
-          - uri: 'com.deskconn.account.create'
-            match: exact
-            allow_call: true
-          - uri: 'com.deskconn.account.verify'
-            match: exact
-            allow_call: true
-          - uri: 'com.deskconn.account.otp.resend'
-            match: exact
-            allow_call: true
-          - uri: 'com.deskconn.account.password.forget'
-            match: exact
-            allow_call: true
-          - uri: 'com.deskconn.account.password.reset'
-            match: exact
-            allow_call: true
-      - name: 'xconnio:deskconn:app:mobile'
-        permissions: *signup
-      - name: 'xconnio:deskconn:app:cli'
-        permissions:
-          - uri: 'com.deskconn.account.login.cli.start'
-            match: exact
-            allow_call: true
-          - uri: 'com.deskconn.account.login.cli.poll'
-            match: exact
-            allow_call: true
-          # The share site redeeming its sign-in code (deskconn-share's SPEC.md).
-          - uri: 'com.deskconn.share.signin.redeem'
-            match: exact
-            allow_call: true
-      - name: 'xconnio:deskconn:ci'
-        permissions:
-          - uri: 'com.deskconn.app.update'
-            match: exact
-            allow_call: true
+      'share:guest':
+        - uri: 'com.deskconn.share.info'
+          match: exact
+          allow: [call]
+      'xconnio:deskconn:app:web': &signup
+        - uri: 'com.deskconn.account.create'
+          match: exact
+          allow: [call]
+        - uri: 'com.deskconn.account.verify'
+          match: exact
+          allow: [call]
+        - uri: 'com.deskconn.account.otp.resend'
+          match: exact
+          allow: [call]
+        - uri: 'com.deskconn.account.password.forget'
+          match: exact
+          allow: [call]
+        - uri: 'com.deskconn.account.password.reset'
+          match: exact
+          allow: [call]
+      'xconnio:deskconn:app:mobile': *signup
+      'xconnio:deskconn:app:cli':
+        - uri: 'com.deskconn.account.login.cli.start'
+          match: exact
+          allow: [call]
+        - uri: 'com.deskconn.account.login.cli.poll'
+          match: exact
+          allow: [call]
+        # The share site redeeming its sign-in code (deskconn-share's SPEC.md).
+        - uri: 'com.deskconn.share.signin.redeem'
+          match: exact
+          allow: [call]
+      'xconnio:deskconn:ci':
+        - uri: 'com.deskconn.app.update'
+          match: exact
+          allow: [call]
       # TODO: remove with the password login it serves, once CLI releases before device code
       # login (desk auth login with a username) are no longer supported.
-      - name: 'user:cra'
-        permissions:
-          - uri: 'com.deskconn.account.login'
-            match: exact
-            allow_call: true
-          - uri: 'com.deskconn.account.login.verify'
-            match: exact
-            allow_call: true
-          - uri: 'com.deskconn.desktop.attach'
-            match: exact
-            allow_call: true
-      - name: 'user:cryptosign'
-        permissions:
-          - uri: 'com.deskconn.webrtc.'
-            match: prefix
-            allow_call: true
-            allow_register: true
-            allow_subscribe: true
-            allow_publish: true
-          - uri: 'com.deskconn.organization.'
-            match: prefix
-            allow_call: true
-          - uri: 'com.deskconn.account.principal.'
-            match: prefix
-            allow_call: true
-          - uri: 'com.deskconn.account.login.cli.get'
-            match: exact
-            allow_call: true
-          - uri: 'com.deskconn.account.login.cli.approve'
-            match: exact
-            allow_call: true
-          - uri: 'com.deskconn.account.login.cli.deny'
-            match: exact
-            allow_call: true
-          - uri: 'com.deskconn.desktop.access.'
-            match: prefix
-            allow_call: true
-          - uri: 'com.deskconn.desktop.invitation.'
-            match: prefix
-            allow_call: true
-          - uri: 'com.deskconn.device.'
-            match: prefix
-            allow_call: true
-          - uri: 'com.deskconn.app.'
-            match: prefix
-            allow_call: true
-          - uri: 'com.deskconn.account.get'
-            match: exact
-            allow_call: true
-          - uri: 'com.deskconn.account.update'
-            match: exact
-            allow_call: true
-          - uri: 'com.deskconn.account.delete'
-            match: exact
-            allow_call: true
-          - uri: 'com.deskconn.desktop.list'
-            match: exact
-            allow_call: true
-          - uri: 'com.deskconn.desktop.update'
-            match: exact
-            allow_call: true
-          - uri: 'com.deskconn.desktop.access'
-            match: exact
-            allow_call: true
-          - uri: 'com.deskconn.desktop.detach'
-            match: exact
-            allow_call: true
-          - uri: 'com.deskconn.desktop.notify'
-            match: exact
-            allow_call: true
-          - uri: 'com.deskconn.desktop.attach'
-            match: exact
-            allow_call: true
-          - uri: 'com.deskconn.coturn.credentials.create'
-            match: exact
-            allow_call: true
-          # Sharing, and opening what's shared with you. Not share.verify, authorize, release
-          # or sync: those are the router's and machines'.
-          - uri: 'com.deskconn.share.create'
-            match: exact
-            allow_call: true
-          - uri: 'com.deskconn.share.list'
-            match: exact
-            allow_call: true
-          - uri: 'com.deskconn.share.received'
-            match: exact
-            allow_call: true
-          - uri: 'com.deskconn.share.revoke'
-            match: exact
-            allow_call: true
-          - uri: 'com.deskconn.share.info'
-            match: exact
-            allow_call: true
-          - uri: 'com.deskconn.share.signin.authorize'
-            match: exact
-            allow_call: true
+      'user:cra':
+        - uri: 'com.deskconn.account.login'
+          match: exact
+          allow: [call]
+        - uri: 'com.deskconn.account.login.verify'
+          match: exact
+          allow: [call]
+        - uri: 'com.deskconn.desktop.attach'
+          match: exact
+          allow: [call]
+      'user:cryptosign':
+        - uri: 'com.deskconn.webrtc.'
+          match: prefix
+          allow: [call, register, subscribe, publish]
+        - uri: 'com.deskconn.organization.'
+          match: prefix
+          allow: [call]
+        - uri: 'com.deskconn.account.principal.'
+          match: prefix
+          allow: [call]
+        - uri: 'com.deskconn.account.login.cli.get'
+          match: exact
+          allow: [call]
+        - uri: 'com.deskconn.account.login.cli.approve'
+          match: exact
+          allow: [call]
+        - uri: 'com.deskconn.account.login.cli.deny'
+          match: exact
+          allow: [call]
+        - uri: 'com.deskconn.desktop.access.'
+          match: prefix
+          allow: [call]
+        - uri: 'com.deskconn.desktop.invitation.'
+          match: prefix
+          allow: [call]
+        - uri: 'com.deskconn.device.'
+          match: prefix
+          allow: [call]
+        - uri: 'com.deskconn.app.'
+          match: prefix
+          allow: [call]
+        - uri: 'com.deskconn.account.get'
+          match: exact
+          allow: [call]
+        - uri: 'com.deskconn.account.update'
+          match: exact
+          allow: [call]
+        - uri: 'com.deskconn.account.delete'
+          match: exact
+          allow: [call]
+        - uri: 'com.deskconn.desktop.list'
+          match: exact
+          allow: [call]
+        - uri: 'com.deskconn.desktop.update'
+          match: exact
+          allow: [call]
+        - uri: 'com.deskconn.desktop.access'
+          match: exact
+          allow: [call]
+        - uri: 'com.deskconn.desktop.detach'
+          match: exact
+          allow: [call]
+        - uri: 'com.deskconn.desktop.notify'
+          match: exact
+          allow: [call]
+        - uri: 'com.deskconn.desktop.attach'
+          match: exact
+          allow: [call]
+        - uri: 'com.deskconn.coturn.credentials.create'
+          match: exact
+          allow: [call]
+        # Sharing, and opening what's shared with you. Not share.verify, authorize, release
+        # or sync: those are the router's and machines'.
+        - uri: 'com.deskconn.share.create'
+          match: exact
+          allow: [call]
+        - uri: 'com.deskconn.share.list'
+          match: exact
+          allow: [call]
+        - uri: 'com.deskconn.share.received'
+          match: exact
+          allow: [call]
+        - uri: 'com.deskconn.share.revoke'
+          match: exact
+          allow: [call]
+        - uri: 'com.deskconn.share.info'
+          match: exact
+          allow: [call]
+        - uri: 'com.deskconn.share.signin.authorize'
+          match: exact
+          allow: [call]
+    users:
+      - authid: deskconn-account-service
+        role: 'xconnio:deskconn:cloud:service:account'
+        authorized_keys:
+          - 'c98fb454dfda50be26b74818d3c20caf6810970b9de4a01fe5cd6282603400f1'
+      - authid: deskconn-share-service
+        role: 'xconnio:deskconn:cloud:service:share'
+        authorized_keys:
+          - '53f4d89fad822d4d75fe6d5577ab582b4086928216faea23fa6584cbd342baae'
+      - authid: deskconn-web-app
+        role: 'xconnio:deskconn:app:web'
+        authorized_keys:
+          - 'f71727af7b6fa2007d59253486a4dd24d9c18df64a1f5dfa17785530214ec781'
+      - authid: deskconn-mobile-app
+        role: 'xconnio:deskconn:app:mobile'
+        authorized_keys:
+          - 'c318732cd9dadb040ce79dc2559bfb7d7de8187d10d14b62393261e6cae1c216'
+      - authid: deskconn-ci
+        role: 'xconnio:deskconn:ci'
+        authorized_keys:
+          - 'af12b0d04d8e2e468e31115d6c7ca665ff39d7dd78455ae2e3f73f61962e16bb'
 
 realm_source:
   control_realm: com.deskconn
@@ -239,196 +262,140 @@ realm_source:
       - 'user:cryptosign'
       - 'share:guest'
     realm_roles:
-      - name: 'user:member'
-        permissions:
-          - &machine_call
-            uri: 'com.deskconn.'
-            match: prefix
-            allow_call: true
-          - &machine_remotecontrol
-            uri: 'com.deskconn.remotecontrol.'
-            match: prefix
-            allow_call: true
-          - &machine_media
-            uri: 'com.deskconn.media.'
-            match: prefix
-            allow_call: true
-          - &machine_publish_candidate
-            uri: 'com.deskconn.webrtc.answerer.on_candidate'
-            match: exact
-            allow_publish: true
-          - &machine_subscribe_candidate
-            uri: 'com.deskconn.webrtc.offerer.on_candidate'
-            match: exact
-            allow_subscribe: true
-          # XConn managed direct connections (io.xconn.peer.*), next to com.deskconn.webrtc.*
-          # while clients move to them.
-          - &peer_resolve
-            uri: 'io.xconn.peer.resolve'
-            match: exact
-            allow_call: true
-          - &peer_offer
-            uri: 'io.xconn.peer.offer'
-            match: exact
-            allow_call: true
-          - &peer_publish_candidate
-            uri: 'io.xconn.peer.offerer_candidates'
-            match: exact
-            allow_publish: true
-          - &peer_subscribe_candidate
-            uri: 'io.xconn.peer.answerer_candidates'
-            match: exact
-            allow_subscribe: true
-      - name: 'user:owner'
-        permissions: &machine_admin
-          - *machine_call
-          - *machine_remotecontrol
-          - *machine_media
-          - *machine_publish_candidate
-          - *machine_subscribe_candidate
-          - *peer_resolve
-          - *peer_offer
-          - *peer_publish_candidate
-          - *peer_subscribe_candidate
-          - uri: 'com.deskconn.admin.'
-            match: prefix
-            allow_call: true
-      - name: 'user:admin'
-        permissions: *machine_admin
+      'user:member':
+        - &machine_call
+          uri: 'com.deskconn.'
+          match: prefix
+          allow: [call]
+        - &machine_remotecontrol
+          uri: 'com.deskconn.remotecontrol.'
+          match: prefix
+          allow: [call]
+        - &machine_media
+          uri: 'com.deskconn.media.'
+          match: prefix
+          allow: [call]
+        - &machine_publish_candidate
+          uri: 'com.deskconn.webrtc.answerer.on_candidate'
+          match: exact
+          allow: [publish]
+        - &machine_subscribe_candidate
+          uri: 'com.deskconn.webrtc.offerer.on_candidate'
+          match: exact
+          allow: [subscribe]
+        # XConn managed direct connections (io.xconn.peer.*), next to com.deskconn.webrtc.*
+        # while clients move to them.
+        - &peer_resolve
+          uri: 'io.xconn.peer.resolve'
+          match: exact
+          allow: [call]
+        - &peer_offer
+          uri: 'io.xconn.peer.offer'
+          match: exact
+          allow: [call]
+        - &peer_publish_candidate
+          uri: 'io.xconn.peer.offerer_candidates'
+          match: exact
+          allow: [publish]
+        - &peer_subscribe_candidate
+          uri: 'io.xconn.peer.answerer_candidates'
+          match: exact
+          allow: [subscribe]
+      'user:owner': &machine_admin
+        - *machine_call
+        - *machine_remotecontrol
+        - *machine_media
+        - *machine_publish_candidate
+        - *machine_subscribe_candidate
+        - *peer_resolve
+        - *peer_offer
+        - *peer_publish_candidate
+        - *peer_subscribe_candidate
+        - uri: 'com.deskconn.admin.'
+          match: prefix
+          allow: [call]
+      'user:admin': *machine_admin
       # A share's recipient: may only open it.
-      - name: 'share:guest'
-        permissions:
-          - uri: 'com.deskconn.share.open'
-            match: exact
-            allow_call: true
+      'share:guest':
+        - uri: 'com.deskconn.share.open'
+          match: exact
+          allow: [call]
     realm_machine_role:
       name: 'xconnio:deskconn:desktop:{authid}'
       permissions:
         - uri: 'com.deskconn.'
           match: prefix
-          allow_register: true
+          allow: [register]
         - uri: 'com.deskconn.admin.'
           match: prefix
-          allow_register: true
+          allow: [register]
         - uri: 'com.deskconn.remotecontrol.'
           match: prefix
-          allow_register: true
+          allow: [register]
         - uri: 'com.deskconn.media.'
           match: prefix
-          allow_register: true
+          allow: [register]
         - uri: 'com.deskconn.webrtc.answerer.on_candidate'
           match: exact
-          allow_subscribe: true
+          allow: [subscribe]
         - uri: 'wamp.session.on_leave'
           match: exact
-          allow_subscribe: true
+          allow: [subscribe]
         - uri: 'com.deskconn.webrtc.offerer.on_candidate'
           match: exact
-          allow_publish: true
+          allow: [publish]
         - uri: 'io.xconn.peer.resolve'
           match: exact
-          allow_register: true
+          allow: [register]
         - uri: 'io.xconn.peer.offer'
           match: exact
-          allow_register: true
+          allow: [register]
         - uri: 'io.xconn.peer.offerer_candidates'
           match: exact
-          allow_subscribe: true
+          allow: [subscribe]
         - uri: 'io.xconn.peer.answerer_candidates'
           match: exact
-          allow_publish: true
+          allow: [publish]
         - uri: 'com.deskconn.desktop.detach'
           match: exact
-          allow_call: true
+          allow: [call]
     control_machine_role:
       name: 'xconnio:deskconn:desktop:{authid}'
       permissions:
         - uri: 'com.deskconn.desktop.access.key.list'
           match: exact
-          allow_call: true
+          allow: [call]
         - uri: 'com.deskconn.coturn.credentials.create'
           match: exact
-          allow_call: true
+          allow: [call]
         - uri: 'com.deskconn.desktop.{authid}.key.add'
           match: exact
-          allow_subscribe: true
+          allow: [subscribe]
         - uri: 'com.deskconn.desktop.{authid}.key.remove'
           match: exact
-          allow_subscribe: true
+          allow: [subscribe]
         - uri: 'com.deskconn.desktop.{authid}.access.revoke'
           match: exact
-          allow_subscribe: true
+          allow: [subscribe]
         - uri: 'com.deskconn.desktop.{authid}.access.role'
           match: exact
-          allow_subscribe: true
+          allow: [subscribe]
         - uri: 'com.deskconn.desktop.{authid}.detach'
           match: exact
-          allow_subscribe: true
+          allow: [subscribe]
         # desk notify: the machine shows the notifications its user sends it.
         - uri: 'com.deskconn.desktop.{authid}.notify'
           match: exact
-          allow_register: true
+          allow: [register]
         - uri: 'com.deskconn.share.authorize'
           match: exact
-          allow_call: true
+          allow: [call]
         - uri: 'com.deskconn.share.release'
           match: exact
-          allow_call: true
+          allow: [call]
         - uri: 'com.deskconn.share.sync'
           match: exact
-          allow_call: true
+          allow: [call]
         - uri: 'com.deskconn.desktop.{authid}.share.revoke'
           match: exact
-          allow_subscribe: true
-
-transports:
-  - type: rawsocket
-    listener: tcp
-    address: 0.0.0.0:8084
-    serializers: [json, cbor, msgpack]
-  - type: quic
-    listener: udp
-    address: '0.0.0.0:8081'
-    tls:
-      certificate: /etc/letsencrypt/live/api.deskconn.com/fullchain.pem
-      key: /etc/letsencrypt/live/api.deskconn.com/privkey.pem
-  - type: webtransport
-    listener: udp
-    address: '0.0.0.0:8082'
-    path: /wamp
-    tls:
-      certificate: /etc/letsencrypt/live/api.deskconn.com/fullchain.pem
-      key: /etc/letsencrypt/live/api.deskconn.com/privkey.pem
-
-authenticators:
-  # The CLI before the user signs in: its role may only start a browser login and poll it.
-  anonymous:
-    - authid: deskconn-cli
-      realm: com.deskconn
-      role: 'xconnio:deskconn:app:cli'
-  cryptosign:
-    - authid: deskconn-account-service
-      realm: com.deskconn
-      role: 'xconnio:deskconn:cloud:service:account'
-      authorized_keys:
-        - 'c98fb454dfda50be26b74818d3c20caf6810970b9de4a01fe5cd6282603400f1'
-    - authid: deskconn-share-service
-      realm: com.deskconn
-      role: 'xconnio:deskconn:cloud:service:share'
-      authorized_keys:
-        - '53f4d89fad822d4d75fe6d5577ab582b4086928216faea23fa6584cbd342baae'
-    - authid: deskconn-web-app
-      realm: com.deskconn
-      role: 'xconnio:deskconn:app:web'
-      authorized_keys:
-        - 'f71727af7b6fa2007d59253486a4dd24d9c18df64a1f5dfa17785530214ec781'
-    - authid: deskconn-mobile-app
-      realm: com.deskconn
-      role: 'xconnio:deskconn:app:mobile'
-      authorized_keys:
-        - 'c318732cd9dadb040ce79dc2559bfb7d7de8187d10d14b62393261e6cae1c216'
-    - authid: deskconn-ci
-      realm: com.deskconn
-      role: 'xconnio:deskconn:ci'
-      authorized_keys:
-        - 'af12b0d04d8e2e468e31115d6c7ca665ff39d7dd78455ae2e3f73f61962e16bb'
+          allow: [subscribe]
