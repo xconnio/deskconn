@@ -1,0 +1,30 @@
+# The Deskconn Cloud Router: XConn, configured by router.yaml.
+#
+# deploy.sh installs this file at /opt/deskconn-cloud-router, with the router's binary and
+# config in its current/ release. To restart the router there:
+#   docker compose --project-directory /opt/deskconn-cloud-router restart
+name: deskconn-cloud-router
+
+services:
+  router:
+    image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+    container_name: deskconn-xconn
+    entrypoint: ["/cloud-router/xconn"]
+    command: ["router", "start", "--config", "/cloud-router/router.yaml"]
+    restart: unless-stopped
+    stop_grace_period: 3s
+    ports:
+      - "8081:8081/udp"
+      - "8082:8082/udp"
+      - "127.0.0.1:8084:8084"
+    volumes:
+      - ./current:/cloud-router:ro
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+    networks:
+      deskconn:
+        aliases: [deskconn-cloud-router, deskconn-hub]
+
+networks:
+  # The account service's network, which it reaches the router on.
+  deskconn:
+    external: true

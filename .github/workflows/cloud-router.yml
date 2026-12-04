@@ -51,6 +51,6 @@ jobs:
           target="$VPS_USER@$VPS_HOST"
           release_dir=$(ssh "${ssh_options[@]}" "$target" 'umask 077; mktemp -d /root/deskconn-cloud-router.XXXXXXXX')
           [[ "$release_dir" =~ ^/root/deskconn-cloud-router\.[a-zA-Z0-9]{8}$ ]]
-          scp "${ssh_options[@]}" deploy/cloud-router/{router.yaml,deploy.sh} \
+          scp "${ssh_options[@]}" deploy/cloud-router/{compose.yaml,router.yaml,deploy.sh} \
             xconn-source/target/release/xconn "$target:$release_dir/"
           ssh "${ssh_options[@]}" "$target" "bash '$release_dir/deploy.sh'"
