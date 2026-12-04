@@ -21,12 +21,13 @@ wait_ready() {
   local container=$1
   local started_at=$2
 
-  # Ready means XConn has loaded the machine realm list.
+  # Ready means XConn has loaded the machine realm list. Older XConn logs a
+  # bare "Ready"; 0.7.0 and later log "<time>  INFO Router ready (config ...)".
   for ((attempt = 0; attempt < 40; attempt++)); do
     if ! container_is_running "$container"; then
       break
     fi
-    if docker logs --since "$started_at" "$container" 2>&1 | grep -Fx 'Ready' >/dev/null; then
+    if docker logs --since "$started_at" "$container" 2>&1 | grep -E '^Ready$| INFO Router ready( |$)' >/dev/null; then
       return 0
     fi
     sleep 1
