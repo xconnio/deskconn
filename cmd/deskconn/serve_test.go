@@ -50,17 +50,18 @@ func TestServeHelp(t *testing.T) {
 	}
 
 	help := usage(serveCmd)
-	for _, command := range []string{modeManaged, modeStandalone, "init"} {
+	for _, command := range []string{modeManaged, modeStandalone} {
 		require.Contains(t, help, "\n  "+command+" ", "lists %s", command)
 	}
-	for _, hidden := range []string{"privileged", "run", flagMode} {
+	for _, hidden := range []string{"privileged", "run", "\n  init", flagMode} {
 		require.NotContains(t, help, hidden)
 	}
 
 	help = usage(serveCmd, modeStandalone)
-	for _, flag := range []string{flagConfig, "--username", "--public-key", "ask-password"} {
+	for _, flag := range []string{flagConfig, "--username", "--public-key", "ask-password", "\n  init "} {
 		require.Contains(t, help, flag)
 	}
+	require.NotContains(t, help, "\n  run ")
 	for _, other := range []string{flagMode, "--transport", "--user=", "--socket", "--terminal-history"} {
 		require.NotContains(t, help, other)
 	}
@@ -119,7 +120,7 @@ func TestStandaloneQuickStartRejects(t *testing.T) {
 
 	err := run(noTerminal)
 	require.ErrorIs(t, err, errNoPasswordTerminal, "no terminal and no key")
-	require.Contains(t, err.Error(), "use --public-key, or a config file: desk serve init")
+	require.Contains(t, err.Error(), "use --public-key, or a config file: desk serve standalone init")
 	require.ErrorIs(t, run(noTerminal, "--public-key", testKeyA, "--ask-password"), errNoPasswordTerminal)
 
 	require.ErrorContains(t, run(noPassword(t), "--public-key", "nothex"), "isn't a public key")

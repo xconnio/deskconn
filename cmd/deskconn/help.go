@@ -19,10 +19,16 @@ func configureHelp(app *kingpin.Application) {
 	}).UsageTemplate(`{{if .Context.SelectedCommand -}}
 {{$command := .Context.SelectedCommand -}}
 {{if $command.Commands -}}
-Usage: {{.App.Name}} {{$command.FullCommand}} <command>
+{{$flags := CommandFlags .Context.Flags .App.Flags -}}
+Usage: {{.App.Name}} {{$command.FullCommand}} {{if $flags}}[<flags>]
+       {{.App.Name}} {{$command.FullCommand}} {{end}}<command>
 
 {{$command.Help}}
 
+{{with $flags -}}
+Flags:
+{{. | FlagsToTwoColumns | FormatTwoColumns}}
+{{end -}}
 Commands:
 {{CommandRows $command.Commands | FormatTwoColumns}}
 {{with GroupExamples $command.Name -}}
@@ -188,12 +194,19 @@ func groupHelpExamples(group string) []string {
 		return []string{"desk agent ls", "desk agent pull office", "desk agent resume <session-id>"}
 	case "self":
 		return []string{"desk self version", "desk self update"}
+	case "standalone":
+		return []string{
+			"desk serve standalone                       # you, with a password typed in",
+			"desk serve standalone --public-key <key>    # you, with a key from desk keygen",
+			"desk serve standalone init",
+			"desk serve standalone --config deskconn.yaml",
+		}
 	case "serve":
 		return []string{
 			"desk serve managed",
 			"desk serve standalone                       # you, with a password typed in",
 			"desk serve standalone --public-key <key>    # you, with a key from desk keygen",
-			"desk serve init",
+			"desk serve standalone init",
 			"desk serve standalone --config deskconn.yaml",
 		}
 	default:
