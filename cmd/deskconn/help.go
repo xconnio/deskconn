@@ -61,7 +61,7 @@ Usage: {{.App.Name}} [flags] <command>
 {{.App.Help}}
 
 Commands:
-{{CommandRows .App.Commands "top" "ls" "shell" "file" "port" "vpn" "agent" "notify" | FormatTwoColumns}}
+{{CommandRows .App.Commands "top" "ls" "shell" "file" "port" "vpn" "share" "agent" "notify" | FormatTwoColumns}}
 Management:
 {{CommandRows .App.Commands "machine" "app" "auth" "keygen" "self" "serve" | FormatTwoColumns}}
 Flags:
@@ -150,6 +150,14 @@ func groupHelpExamples(group string) []string {
 			"desk machine info office",
 			"desk machine add lab --url quic://lab.example.com:18081 --cert-hash <fingerprint> --private-key <key>",
 			"desk machine remove lab",
+		}
+	case "share":
+		return []string{
+			"desk share ./report.pdf",
+			"desk share office:/tmp/build.zip --for alice@example.com --expires 2h",
+			"desk share secret --downloads 1",
+			"desk share ls",
+			"desk share revoke <id>",
 		}
 	case "auth":
 		return []string{"desk auth login", "desk auth whoami", "desk auth logout"}
