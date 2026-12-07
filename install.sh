@@ -168,7 +168,7 @@ Environment=WAYLAND_DISPLAY=$WAYLAND_DISPLAY"
 
     if [ ! -d /run/systemd/system ]; then
         echo "systemd is not running here, skipping service setup."
-        echo "Start the daemon manually with:  $EXEC_DIR/deskconn serve --mode user"
+        echo "Start the daemon manually with:  $EXEC_DIR/deskconn serve managed"
         return
     fi
 
@@ -187,7 +187,7 @@ Environment=WAYLAND_DISPLAY=$WAYLAND_DISPLAY"
 
         if ! systemctl --user show-environment >/dev/null; then
             echo "Could not reach the systemd user manager. Skipping service setup." >&2
-            echo "Start the daemon manually with:  $EXEC_DIR/deskconn serve --mode user"
+            echo "Start the daemon manually with:  $EXEC_DIR/deskconn serve managed"
             return 0
         fi
     fi
@@ -202,7 +202,7 @@ Description=deskconn user daemon (connectivity, shell, files, VPN control, ...)
 After=network.target
 
 [Service]
-ExecStart=$EXEC_DIR/deskconn serve --mode user
+ExecStart=$EXEC_DIR/deskconn serve managed
 Restart=always
 RestartSec=5
 $userd_env_lines
@@ -246,8 +246,7 @@ install_service_darwin() {
     <array>
         <string>$EXEC_DIR/deskconn</string>
         <string>serve</string>
-        <string>--mode</string>
-        <string>user</string>
+        <string>managed</string>
     </array>
     <key>RunAtLoad</key>
     <true/>
@@ -273,7 +272,7 @@ EOL
 
     if ! launchctl print "$domain" >/dev/null 2>&1; then
         echo "No GUI session for $(id -un), so the agent wasn't loaded now. It will start at next login."
-        echo "Start the daemon manually with:  $EXEC_DIR/deskconn serve --mode user"
+        echo "Start the daemon manually with:  $EXEC_DIR/deskconn serve managed"
         return
     fi
 

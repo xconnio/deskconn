@@ -30,7 +30,7 @@ const (
 )
 
 // standaloneServer is a standalone machine serving userd's procedures, with users as its
-// authenticator, as desk serve --mode standalone has it.
+// authenticator, as desk serve standalone has it.
 type standaloneServer struct {
 	users    *userd.StandaloneUsers
 	url      string

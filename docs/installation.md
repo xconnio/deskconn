@@ -11,14 +11,17 @@ irm https://get.deskconn.com/install.ps1 | iex
 ```
 
 On Linux, this installs one binary, `deskconn`, to `~/.local/lib/exec`, with `desk` on your `PATH`
-(`~/.local/bin/desk`) a symlink to it. It's the CLI, and `desk serve --mode user|standalone|root` runs the daemons:
+(`~/.local/bin/desk`) a symlink to it. It's the CLI, and `desk serve managed|standalone` runs the daemon:
 
-| Command                        | Role                                                                                      |
-|--------------------------------|-------------------------------------------------------------------------------------------|
-| `desk`                         | The CLI                                                                                   |
-| `desk serve --mode user`       | User daemon, run by the `deskconn` systemd user service at login                          |
-| `desk serve --mode standalone` | User daemon serving the machine directly, without the cloud (see below)                   |
-| `desk serve --mode root`       | Root helper (`deskconn-rootd`), started on demand with `sudo` as `deskconn-rootd.service` |
+| Command                    | Role                                                                                                 |
+|----------------------------|------------------------------------------------------------------------------------------------------|
+| `desk`                     | The CLI                                                                                              |
+| `desk serve managed`       | User daemon, run by the `deskconn` systemd user service at login                                     |
+| `desk serve standalone`    | User daemon serving the machine directly, without the cloud (see below)                              |
+| `desk serve privileged`    | Privileged helper (`deskconn-rootd`), started by `desk vpn` with `sudo` as `deskconn-rootd.service`  |
+
+`desk serve privileged` is hidden: only `desk vpn` runs it. Plain `desk serve` and its `--mode` flag still work
+for a few releases, printing a notice that names the new form.
 
 On macOS, the user daemon runs as the
 `com.deskconn.deskconn` launchd agent in your login session, with logs in

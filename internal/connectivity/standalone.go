@@ -22,10 +22,14 @@ type StandaloneConfig struct {
 	YamuxAddress        string
 	WebTransportAddress string
 	TLSConfig           *tls.Config
-	Realm               string
-	Keys                []string
-	Passwords           map[string]string
-	ICEServers          []api.WebRTCICEServer
+	// QUICCertificate and WebTransportCertificate, if set, are what that listener serves
+	// instead of TLSConfig's certificate.
+	QUICCertificate         *tls.Certificate
+	WebTransportCertificate *tls.Certificate
+	Realm                   string
+	Keys                    []string
+	Passwords               map[string]string
+	ICEServers              []api.WebRTCICEServer
 }
 
 type standaloneAuthenticator struct {
@@ -122,8 +126,15 @@ func RunStandalone(parent context.Context, app *App, config *StandaloneConfig) e
 	defer server.Close()
 	var quicListeners []*api.QUICListener
 	certificate := config.TLSConfig.Certificates[0]
+	listenerCertificate := func(own *tls.Certificate) tls.Certificate {
+		if own != nil {
+			return *own
+		}
+		return certificate
+	}
 	if config.QUICAddress != "" {
-		listener, err := server.ListenQUIC(ctx, config.QUICAddress, &certificate)
+		quicCertificate := listenerCertificate(config.QUICCertificate)
+		listener, err := server.ListenQUIC(ctx, config.QUICAddress, &quicCertificate)
 		if err != nil {
 			return err
 		}
@@ -143,7 +154,7 @@ func RunStandalone(parent context.Context, app *App, config *StandaloneConfig) e
 			ctx,
 			config.WebTransportAddress,
 			WebTransportPath,
-			certificate,
+			listenerCertificate(config.WebTransportCertificate),
 		)
 		if err != nil {
 			return err

@@ -8,8 +8,8 @@ before:
     - sh scripts/fetch-wintun.sh
 
 builds:
-  # One binary: the CLI (the installer links desk to it), and with "serve --mode
-  # user|standalone|root" the user daemon or the root helper.
+  # One binary: the CLI (the installer links desk to it), and with "serve
+  # managed|standalone|privileged" the user daemon or the privileged helper.
   - id: deskconn
     main: ./cmd/deskconn
     binary: deskconn

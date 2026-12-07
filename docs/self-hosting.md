@@ -61,7 +61,7 @@ foreground:
 systemctl --user stop deskconn   # if the official release is installed; it shares ~/.deskconn
 bin/desk machine attach   # approved in the browser
 bin/desk auth login       # approved again: attach does not log the CLI in
-bin/desk serve
+bin/desk serve managed
 ```
 
 Don't run `desk self update` on these builds: it installs the official release, which connects to

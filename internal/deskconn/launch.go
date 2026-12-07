@@ -71,10 +71,10 @@ func privilegeCommand() (string, error) {
 	return "", fmt.Errorf("%s needs root: neither sudo nor doas found", RootdName)
 }
 
-// LaunchVPNHelper starts deskconn-rootd (this same executable, as "desk serve --mode
-// root") as the transient systemd unit named unit, via "sudo systemd-run" -- prompting for a
+// LaunchVPNHelper starts deskconn-rootd (this same executable, as "desk serve
+// privileged") as the transient systemd unit named unit, via "sudo systemd-run" -- prompting for a
 // password on this process's terminal -- and waits for its socket to come
-// up. Without systemd it runs "sudo desk serve --mode root --detach" (or doas) instead,
+// up. Without systemd it runs "sudo desk serve privileged --detach" (or doas) instead,
 // which puts itself in the background and tracks itself by pid file under RootdRunDir.
 // Connect to the returned path with DialVPNHelper, from this process or
 // (serve mode) handed to userd to dial instead; the helper serves
@@ -114,9 +114,9 @@ func LaunchVPNHelper(ctx context.Context, cfgDirectory, unit string) (socketPath
 			"--description=deskconn VPN helper",
 			"--collect", // discard the unit on exit even if it failed, so the name is free again
 			"--quiet",
-			"--", exe, "serve", "--mode", "root", "--socket", socketPath}
+			"--", exe, "serve", "privileged", "--socket", socketPath}
 	} else {
-		args = []string{exe, "serve", "--mode", "root", "--socket", socketPath,
+		args = []string{exe, "serve", "privileged", "--socket", socketPath,
 			"--detach", "--pid-file", RootdPIDFile(unit)}
 	}
 	cmd := exec.CommandContext(ctx, priv, args...) //nolint:gosec
@@ -166,7 +166,9 @@ func runningRootdPID(unit string) (int, bool) {
 		return 0, false
 	}
 	cmdline, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
-	if err == nil && !bytes.Contains(cmdline, []byte("--mode\x00root")) {
+	// "serve --mode root" is how an older desk started it.
+	if err == nil && !bytes.Contains(cmdline, []byte("serve\x00privileged")) &&
+		!bytes.Contains(cmdline, []byte("--mode\x00root")) {
 		return 0, false
 	}
 	return pid, true

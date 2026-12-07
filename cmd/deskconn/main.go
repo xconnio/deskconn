@@ -30,8 +30,8 @@ const (
 )
 
 func main() {
-	// Checked once the command is known: the root helper (desk serve --mode root) doesn't
-	// need it, and runs under systemd-run, possibly without a HOME.
+	// Checked once the command is known: the privileged helper (desk serve privileged)
+	// doesn't need it, and runs under systemd-run, possibly without a HOME.
 	cfgDirectory, cfgErr := common.CfgDirectory()
 	setLogFormat()
 	deskconn.SetCloud(accountServiceCloud())
@@ -98,7 +98,7 @@ func main() {
 		return
 	}
 
-	if cfgErr != nil && parsedCmd != serveCmds.run.FullCommand() {
+	if cfgErr != nil && !serveCmds.isServeCommand(parsedCmd) {
 		log.Fatal(cfgErr)
 	}
 
