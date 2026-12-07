@@ -68,7 +68,7 @@ func main() {
 			os.Exit(exitUsage)
 		}
 		for _, command := range app.Model().Commands {
-			if command.Name == os.Args[1] && len(command.Commands) > 0 && !hasDefaultCommand(command) {
+			if command.Name == os.Args[1] && len(command.Commands) > 0 && !hasRunnableDefaultCommand(command) {
 				app.Usage(os.Args[1:])
 				os.Exit(exitUsage)
 			}
@@ -122,11 +122,16 @@ func main() {
 		dispatchShareCommand(parsedCmd, shareCmds, cfgDirectory)
 }
 
-// hasDefaultCommand reports whether command runs one of its subcommands when given none
+// hasRunnableDefaultCommand reports whether command runs one of its subcommands when given none
 // (desk serve), rather than needing one named.
-func hasDefaultCommand(command *kingpin.CmdModel) bool {
+func hasRunnableDefaultCommand(command *kingpin.CmdModel) bool {
 	for _, sub := range command.Commands {
 		if sub.Default {
+			for _, arg := range sub.Args {
+				if arg.Required {
+					return false // a default needing an argument can't run bare
+				}
+			}
 			return true
 		}
 	}
