@@ -74,8 +74,7 @@ func ProxyMountCaller(localSession *xconn.Session, realm string) MountCaller {
 }
 
 // DirectMountCaller sends mount requests over a session to the machine itself
-// (--mode routed/direct), exchanging keys once and again only if the machine
-// has dropped them.
+// and exchanges keys once, then again only if the machine has dropped them.
 func DirectMountCaller(deviceSession *xconn.Session) MountCaller {
 	var (
 		mu  sync.Mutex

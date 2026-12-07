@@ -91,8 +91,8 @@ Shell, exec, logs, port forwarding, agent forwarding and file transfer don't use
 run on raw streams opened alongside the session (QUIC streams, or WebRTC data channels once XConn
 has a direct path to the device). By default the CLI opens those on the same persistent connection,
 through the daemon's stream proxy socket (`~/.deskconn/deskconn-streams.sock`), instead of connecting
-to the device itself. `--mode routed` and `--mode direct` still open a connection of their own, as does
-the default mode when the daemon isn't running.
+to the device itself. For standalone machines, the CLI can open its own connection when the local
+daemon is unavailable.
 
 ```mermaid
 sequenceDiagram

@@ -138,7 +138,7 @@ func ThroughDaemon(cfgDirectory, realm string) bool {
 	return !common.IsStandaloneMachineRealm(realm) || DaemonRunning(cfgDirectory)
 }
 
-// DefaultMode is the --mode to reach realm's machine with: mode if given, otherwise "" (the
+// DefaultMode selects how to reach the machine: mode if given, otherwise "" (the
 // local daemon's persistent connection), or routed (a connection of its own) for a standalone
 // machine while the daemon isn't running (see ThroughDaemon).
 func DefaultMode(cfgDirectory, realm, mode string) string {

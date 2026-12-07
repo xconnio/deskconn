@@ -17,7 +17,6 @@ type shellCommands struct {
 
 	machine      *string
 	command      *[]string
-	mode         *string
 	forwardAgent *bool
 	session      sessionFlags
 }
@@ -34,7 +33,6 @@ func registerShellCommands(app *kingpin.Application, cfgDirectory string) *shell
 	shellCmd := app.Command("shell", "Open a shell that outlives its connection, or run a command")
 	machine := machineArg(shellCmd, "ID, name or alias of machine", cfgDirectory)
 	command := shellCmd.Arg("command", "Command to run instead of an interactive shell").Strings()
-	mode := modeFlag(shellCmd, "Connection mode: 'routed' goes via the router over QUIC, 'direct' connects over WebRTC")
 	forwardAgent := shellCmd.Flag("agent-forward",
 		"Forward the local SSH agent to the remote shell (like ssh -A). Only use with hosts you trust.",
 	).Short('A').Bool()
@@ -50,7 +48,6 @@ func registerShellCommands(app *kingpin.Application, cfgDirectory string) *shell
 		shell:        shellCmd,
 		machine:      machine,
 		command:      command,
-		mode:         mode,
 		forwardAgent: forwardAgent,
 		session:      session,
 	}
@@ -60,13 +57,13 @@ func dispatchShellCommand(parsedCmd string, cmds *shellCommands, cfgDirectory st
 	if parsedCmd != cmds.shell.FullCommand() {
 		return false
 	}
-	exitOnErr(runShell(cfgDirectory, *cmds.machine, *cmds.command, *cmds.mode, *cmds.forwardAgent, cmds.session))
+	exitOnErr(runShell(cfgDirectory, *cmds.machine, *cmds.command, *cmds.forwardAgent, cmds.session))
 	return true
 }
 
 // runShell runs command on machine or, when command is empty, opens a persistent session
 // there or controls the sessions as flags ask.
-func runShell(cfgDirectory, machine string, command []string, mode string, forwardAgent bool,
+func runShell(cfgDirectory, machine string, command []string, forwardAgent bool,
 	flags sessionFlags) error {
 	if err := flags.check(command, forwardAgent); err != nil {
 		return err
@@ -76,11 +73,11 @@ func runShell(cfgDirectory, machine string, command []string, mode string, forwa
 		return err
 	}
 	// This machine itself: a shell or command runs here, as typed here, without connecting to
-	// it. Its persistent sessions, or a --mode asked for, still go through the connection.
-	if mode == "" && !flags.any() && deskconn.ThisMachine(cfgDirectory, realm) {
+	// it. Persistent sessions still go through the connection.
+	if !flags.any() && deskconn.ThisMachine(cfgDirectory, realm) {
 		return runHere(command)
 	}
-	mode = deskconn.DefaultMode(cfgDirectory, realm, mode)
+	mode := deskconn.DefaultMode(cfgDirectory, realm, "")
 	switch {
 	case *flags.list:
 		return listSessions(mode, realm, cfgDirectory, machine)

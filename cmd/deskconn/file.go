@@ -31,37 +31,29 @@ type fileCommands struct {
 	mount *kingpin.CmdClause
 
 	lsTarget *string
-	lsMode   *string
 
-	mvSrc  *string
-	mvDst  *string
-	mvMode *string
+	mvSrc *string
+	mvDst *string
 
 	cpSrc       *string
 	cpDst       *string
 	cpRecursive *bool
-	cpMode      *string
 	cpStreams   *int
 	cpProgress  *bool
 
 	rmTarget *string
-	rmMode   *string
 
 	catTarget *string
-	catMode   *string
 
 	editTarget *string
-	editMode   *string
 
 	mountTarget   *string
 	mountPoint    *string
 	mountReadOnly *bool
 	mountDebug    *bool
-	mountMode     *string
 }
 
 func registerFileCommands(app *kingpin.Application, cfgDirectory string) *fileCommands {
-	const modeHelp = "Connection mode: 'routed' goes via the router over QUIC, 'direct' connects over WebRTC"
 	cmds := &fileCommands{}
 
 	fileCmd := app.Command("file", "Browse, copy, and edit files")
@@ -69,14 +61,12 @@ func registerFileCommands(app *kingpin.Application, cfgDirectory string) *fileCo
 	cmds.ls = fileCmd.Command("ls", "List files on a machine")
 	cmds.lsTarget = cmds.ls.Arg("target", "Remote path as machine:path (e.g. m1:/tmp)").Required().
 		HintAction(remotePathCompletions(cfgDirectory)).String()
-	cmds.lsMode = modeFlag(cmds.ls, modeHelp)
 
 	cmds.mv = fileCmd.Command("mv", "Move or rename a file or directory on a machine")
 	cmds.mvSrc = cmds.mv.Arg("src", "Source path as machine:path (e.g. m1:/a.txt)").Required().
 		HintAction(remotePathCompletions(cfgDirectory)).String()
 	cmds.mvDst = cmds.mv.Arg("dst", "Destination path as machine:path (e.g. m1:/b.txt)").Required().
 		HintAction(remotePathCompletions(cfgDirectory)).String()
-	cmds.mvMode = modeFlag(cmds.mv, modeHelp)
 
 	cmds.cp = fileCmd.Command("cp", "Copy files to/from/between machines")
 	cmds.cpSrc = cmds.cp.Arg("src", "Source: machine:path for remote, /path for local").Required().
@@ -84,7 +74,6 @@ func registerFileCommands(app *kingpin.Application, cfgDirectory string) *fileCo
 	cmds.cpDst = cmds.cp.Arg("dst", "Destination: machine:path for remote, /path for local").Required().
 		HintAction(remotePathCompletions(cfgDirectory)).String()
 	cmds.cpRecursive = cmds.cp.Flag("recursive", "Copy directories recursively").Short('r').Bool()
-	cmds.cpMode = modeFlag(cmds.cp, modeHelp+" (default: use the daemon's connection)")
 	cmds.cpStreams = cmds.cp.Flag("streams", "Number of parallel streams to use for the transfer (default 4)").
 		Short('s').Int()
 	cmds.cpProgress = cmds.cp.Flag("progress",
@@ -94,17 +83,14 @@ func registerFileCommands(app *kingpin.Application, cfgDirectory string) *fileCo
 	cmds.rm = fileCmd.Command("rm", "Remove a file or directory on a machine")
 	cmds.rmTarget = cmds.rm.Arg("target", "Remote path as machine:path (e.g. m1:/tmp/a.txt)").Required().
 		HintAction(remotePathCompletions(cfgDirectory)).String()
-	cmds.rmMode = modeFlag(cmds.rm, modeHelp)
 
 	cmds.cat = fileCmd.Command("cat", "Print the contents of a file on a machine")
 	cmds.catTarget = cmds.cat.Arg("target", "Remote path as machine:path (e.g. m1:/etc/hosts)").Required().
 		HintAction(remotePathCompletions(cfgDirectory)).String()
-	cmds.catMode = modeFlag(cmds.cat, modeHelp)
 
 	cmds.edit = fileCmd.Command("edit", "Edit a text file on a machine with $EDITOR and send only the diff")
 	cmds.editTarget = cmds.edit.Arg("target", "Remote path as machine:path (e.g. m1:/etc/hosts)").Required().
 		HintAction(remotePathCompletions(cfgDirectory)).String()
-	cmds.editMode = modeFlag(cmds.edit, modeHelp)
 
 	cmds.mount = fileCmd.Command("mount", "Mount a directory of a machine as a local filesystem (FUSE)")
 	cmds.mountTarget = cmds.mount.Arg("target", "Remote directory as machine:path (e.g. m1:/home/user, m1: for home)").
@@ -112,7 +98,6 @@ func registerFileCommands(app *kingpin.Application, cfgDirectory string) *fileCo
 	cmds.mountPoint = cmds.mount.Arg("mountpoint", "Local directory to mount it on").Required().ExistingDir()
 	cmds.mountReadOnly = cmds.mount.Flag("read-only", "Mount read-only").Bool()
 	cmds.mountDebug = cmds.mount.Flag("debug", "Log every FUSE request").Bool()
-	cmds.mountMode = modeFlag(cmds.mount, modeHelp)
 
 	return cmds
 }
@@ -120,20 +105,20 @@ func registerFileCommands(app *kingpin.Application, cfgDirectory string) *fileCo
 func dispatchFileCommand(parsedCmd string, cmds *fileCommands, cfgDirectory string) bool {
 	switch parsedCmd {
 	case cmds.ls.FullCommand():
-		exitOnErr(listFiles(cfgDirectory, *cmds.lsTarget, *cmds.lsMode))
+		exitOnErr(listFiles(cfgDirectory, *cmds.lsTarget))
 	case cmds.mv.FullCommand():
-		exitOnErr(moveFile(cfgDirectory, *cmds.mvSrc, *cmds.mvDst, *cmds.mvMode))
+		exitOnErr(moveFile(cfgDirectory, *cmds.mvSrc, *cmds.mvDst))
 	case cmds.cp.FullCommand():
-		exitOnErr(copyFiles(cfgDirectory, *cmds.cpSrc, *cmds.cpDst, *cmds.cpRecursive, *cmds.cpStreams, *cmds.cpMode,
+		exitOnErr(copyFiles(cfgDirectory, *cmds.cpSrc, *cmds.cpDst, *cmds.cpRecursive, *cmds.cpStreams,
 			transferProgressOut(*cmds.cpProgress)))
 	case cmds.rm.FullCommand():
-		exitOnErr(removeFile(cfgDirectory, *cmds.rmTarget, *cmds.rmMode))
+		exitOnErr(removeFile(cfgDirectory, *cmds.rmTarget))
 	case cmds.cat.FullCommand():
-		exitOnErr(catFile(cfgDirectory, *cmds.catTarget, *cmds.catMode))
+		exitOnErr(catFile(cfgDirectory, *cmds.catTarget))
 	case cmds.edit.FullCommand():
-		exitOnErr(editFile(cfgDirectory, *cmds.editTarget, *cmds.editMode))
+		exitOnErr(editFile(cfgDirectory, *cmds.editTarget))
 	case cmds.mount.FullCommand():
-		exitOnErr(mountFiles(cfgDirectory, *cmds.mountTarget, *cmds.mountPoint, *cmds.mountMode,
+		exitOnErr(mountFiles(cfgDirectory, *cmds.mountTarget, *cmds.mountPoint,
 			*cmds.mountReadOnly, *cmds.mountDebug))
 	default:
 		return false
@@ -141,7 +126,7 @@ func dispatchFileCommand(parsedCmd string, cmds *fileCommands, cfgDirectory stri
 	return true
 }
 
-func listFiles(cfgDirectory, target, mode string) error {
+func listFiles(cfgDirectory, target string) error {
 	machine, path := deskconn.ParseMachinePath(target)
 	realm, err := deskconn.MachineRealm(machine, cfgDirectory)
 	if err != nil {
@@ -151,11 +136,11 @@ func listFiles(cfgDirectory, target, mode string) error {
 	if path != "" {
 		args = append(args, path)
 	}
-	return deskconn.RunExec(context.Background(), deskconn.DefaultMode(cfgDirectory, realm, mode), realm, cfgDirectory,
+	return deskconn.RunExec(context.Background(), deskconn.DefaultMode(cfgDirectory, realm, ""), realm, cfgDirectory,
 		"", args)
 }
 
-func moveFile(cfgDirectory, src, dst, mode string) error {
+func moveFile(cfgDirectory, src, dst string) error {
 	srcMachine, srcPath := deskconn.ParseMachinePath(src)
 	dstMachine, dstPath := deskconn.ParseMachinePath(dst)
 	if srcMachine != dstMachine {
@@ -166,7 +151,7 @@ func moveFile(cfgDirectory, src, dst, mode string) error {
 		return err
 	}
 	payload, _ := json.Marshal(map[string]string{"old_path": srcPath, "new_path": dstPath})
-	return deskconn.FileOp(context.Background(), realm, cfgDirectory, common.ProcedureFileRename, payload, mode)
+	return deskconn.FileOp(context.Background(), realm, cfgDirectory, common.ProcedureFileRename, payload, "")
 }
 
 // transferProgressOut is where a transfer prints its progress: stderr, if show is set and
@@ -178,7 +163,7 @@ func transferProgressOut(show bool) io.Writer {
 	return os.Stderr
 }
 
-func copyFiles(cfgDirectory, src, dst string, recursive bool, streams int, mode string, progress io.Writer) error {
+func copyFiles(cfgDirectory, src, dst string, recursive bool, streams int, progress io.Writer) error {
 	srcRemote := deskconn.IsRemotePath(src)
 	dstRemote := deskconn.IsRemotePath(dst)
 	switch {
@@ -193,7 +178,7 @@ func copyFiles(cfgDirectory, src, dst string, recursive bool, streams int, mode 
 			return err
 		}
 		payload, _ := json.Marshal(map[string]string{"src": srcPath, "dst": dstPath})
-		return deskconn.FileOp(context.Background(), realm, cfgDirectory, common.ProcedureFileCopy, payload, mode)
+		return deskconn.FileOp(context.Background(), realm, cfgDirectory, common.ProcedureFileCopy, payload, "")
 
 	case !srcRemote && dstRemote:
 		dstMachine, dstPath := deskconn.ParseMachinePath(dst)
@@ -207,10 +192,10 @@ func copyFiles(cfgDirectory, src, dst string, recursive bool, streams int, mode 
 				return err
 			}
 			if info.Mode().IsRegular() {
-				return deskconn.UploadViaDaemon(cfgDirectory, realm, src, dstPath, mode, streams, progress)
+				return deskconn.UploadViaDaemon(cfgDirectory, realm, src, dstPath, "", streams, progress)
 			}
 		}
-		return deskconn.TransferFiles(cfgDirectory, realm, mode, func(session common.StreamSession) error {
+		return deskconn.TransferFiles(cfgDirectory, realm, "", func(session common.StreamSession) error {
 			return deskconn.UploadFiles(session, src, dstPath, recursive, streams, progress)
 		})
 
@@ -220,7 +205,7 @@ func copyFiles(cfgDirectory, src, dst string, recursive bool, streams int, mode 
 		if err != nil {
 			return err
 		}
-		return deskconn.TransferFiles(cfgDirectory, realm, mode, func(session common.StreamSession) error {
+		return deskconn.TransferFiles(cfgDirectory, realm, "", func(session common.StreamSession) error {
 			return deskconn.DownloadFiles(session, srcPath, dst, recursive, streams, progress)
 		})
 
@@ -229,17 +214,17 @@ func copyFiles(cfgDirectory, src, dst string, recursive bool, streams int, mode 
 	}
 }
 
-func removeFile(cfgDirectory, target, mode string) error {
+func removeFile(cfgDirectory, target string) error {
 	machine, path := deskconn.ParseMachinePath(target)
 	realm, err := deskconn.MachineRealm(machine, cfgDirectory)
 	if err != nil {
 		return err
 	}
 	payload, _ := json.Marshal(map[string]string{jsonFieldPath: path})
-	return deskconn.FileOp(context.Background(), realm, cfgDirectory, common.ProcedureFileDelete, payload, mode)
+	return deskconn.FileOp(context.Background(), realm, cfgDirectory, common.ProcedureFileDelete, payload, "")
 }
 
-func catFile(cfgDirectory, target, mode string) error {
+func catFile(cfgDirectory, target string) error {
 	machine, path := deskconn.ParseMachinePath(target)
 	if path == "" {
 		return errors.New("path is required")
@@ -249,7 +234,7 @@ func catFile(cfgDirectory, target, mode string) error {
 		return err
 	}
 	session, err := deskconn.ConnectMachineSession(context.Background(), cfgDirectory, realm,
-		deskconn.DefaultMode(cfgDirectory, realm, mode))
+		deskconn.DefaultMode(cfgDirectory, realm, ""))
 	if err != nil {
 		return err
 	}
@@ -262,7 +247,7 @@ func catFile(cfgDirectory, target, mode string) error {
 
 // editFile opens a copy of a remote text file in $EDITOR, then sends the machine only a
 // patch of what changed.
-func editFile(cfgDirectory, target, mode string) error {
+func editFile(cfgDirectory, target string) error {
 	machine, path := deskconn.ParseMachinePath(target)
 	if path == "" {
 		return errors.New("path is required")
@@ -275,7 +260,7 @@ func editFile(cfgDirectory, target, mode string) error {
 		return err
 	}
 
-	original, err := deskconn.ReadRemoteFile(cfgDirectory, realm, path, mode)
+	original, err := deskconn.ReadRemoteFile(cfgDirectory, realm, path, "")
 	if err != nil {
 		return err
 	}
@@ -320,7 +305,7 @@ func editFile(cfgDirectory, target, mode string) error {
 
 	patch := deskconn.BuildEditPatch(original, edited)
 	payload, _ := json.Marshal(map[string]string{jsonFieldPath: path, "patch": patch})
-	err = deskconn.FileOp(context.Background(), realm, cfgDirectory, common.ProcedureFileEdit, payload, mode)
+	err = deskconn.FileOp(context.Background(), realm, cfgDirectory, common.ProcedureFileEdit, payload, "")
 	if err != nil {
 		return err
 	}
