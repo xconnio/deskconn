@@ -56,8 +56,10 @@ type legacyServeFlags struct {
 type serveCommands struct {
 	managed    *kingpin.CmdClause
 	standalone *kingpin.CmdClause
-	init       *kingpin.CmdClause
-	privileged *kingpin.CmdClause
+	// standaloneRun is plain desk serve standalone: the default, so it never has to be named.
+	standaloneRun *kingpin.CmdClause
+	init          *kingpin.CmdClause
+	privileged    *kingpin.CmdClause
 	// legacy is plain desk serve, with the deprecated flags: the default, so it never has
 	// to be named.
 	legacy *kingpin.CmdClause
@@ -89,7 +91,7 @@ func registerServeCommands(app *kingpin.Application) *serveCommands {
 	cmds.standalone = serveCmd.Command("standalone", "Serve this machine directly, without the cloud: "+
 		"to one user on the default ports, or as a --config file says")
 	cmds.standaloneConfig = cmds.standalone.Flag("config", "YAML file with every setting: listeners, "+
-		"certificate, users, terminal (see desk serve init); not with the quick-start flags").String()
+		"certificate, users, terminal (see desk serve standalone init); not with the quick-start flags").String()
 	cmds.quickUsername = cmds.standalone.Flag("username", "The one user, an admin (default: your login name)").
 		IsSetByUser(&cmds.quickUsernameSet).Default(common.CurrentUsername()).String()
 	cmds.quickKeys = cmds.standalone.Flag("public-key", "A public key the user logs in with, the hex key "+
@@ -97,7 +99,8 @@ func registerServeCommands(app *kingpin.Application) *serveCommands {
 	cmds.quickAskPassword = cmds.standalone.Flag("ask-password", "Also ask for a password the user can "+
 		"log in with, when --public-key is given").Bool()
 
-	cmds.init = serveCmd.Command("init", "Write a sample config file for desk serve standalone --config")
+	cmds.standaloneRun = cmds.standalone.Command("run", "Serve this machine directly").Default().Hidden()
+	cmds.init = cmds.standalone.Command("init", "Write a sample config file for desk serve standalone --config")
 	cmds.initPath = cmds.init.Arg("path", "Where to write it").Default("deskconn.yaml").String()
 	cmds.initForce = cmds.init.Flag("force", "Overwrite the file if it exists").Short('f').Bool()
 
@@ -162,13 +165,16 @@ func registerLegacyServeFlags(cmd *kingpin.CmdClause) legacyServeFlags {
 // isServeCommand reports whether parsedCmd is one of desk serve's, which find the config
 // directory themselves, if they need it.
 func (cmds *serveCommands) isServeCommand(parsedCmd string) bool {
-	return slices.Contains([]string{cmds.managed.FullCommand(), cmds.standalone.FullCommand(),
+	return slices.Contains([]string{cmds.managed.FullCommand(), cmds.standaloneRun.FullCommand(),
 		cmds.init.FullCommand(), cmds.privileged.FullCommand(), cmds.legacy.FullCommand()}, parsedCmd)
 }
 
 func dispatchServeCommand(parsedCmd string, cmds *serveCommands) bool {
 	switch parsedCmd {
 	case cmds.init.FullCommand():
+		if *cmds.standaloneConfig != "" || cmds.quickUsernameSet || len(*cmds.quickKeys) > 0 || *cmds.quickAskPassword {
+			serveFatalf("desk serve standalone init takes only a path and --force")
+		}
 		if err := writeSampleServeConfig(*cmds.initPath, *cmds.initForce); err != nil {
 			serveFatalf("%v", err)
 		}
@@ -178,7 +184,7 @@ func dispatchServeCommand(parsedCmd string, cmds *serveCommands) bool {
 			settings = settingsFromConfigFile(*cmds.managedConfig, false)
 		}
 		runUserd(settings)
-	case cmds.standalone.FullCommand():
+	case cmds.standaloneRun.FullCommand():
 		settings, err := cmds.standaloneSettings(readNewPassword)
 		if err != nil {
 			serveFatalf("%v", err)
@@ -218,7 +224,7 @@ func settingsFromConfigFile(path string, standalone bool) serveSettings {
 
 // errNoPasswordTerminal is the quick start wanting a password with no terminal to type it in.
 var errNoPasswordTerminal = errors.New("no terminal to type a password in: use --public-key, " +
-	"or a config file: desk serve init")
+	"or a config file: desk serve standalone init")
 
 // standaloneSettings are desk serve standalone's: its --config file's, or the quick start's,
 // one admin user on the default listeners. readPassword asks for the user's password.
@@ -331,7 +337,7 @@ func (flags legacyServeFlags) settings() (serveSettings, bool, error) {
 		notice("--mode user is deprecated: use desk serve managed")
 	case set("mode"):
 		notice("--mode standalone is deprecated: use desk serve standalone, with --username and " +
-			"--public-key, or with --config (see desk serve init)")
+			"--public-key, or with --config (see desk serve standalone init)")
 	default:
 		notice("desk serve without a subcommand is deprecated: use desk serve managed")
 	}
@@ -369,7 +375,7 @@ func (flags legacyServeFlags) apply(settings *serveSettings, config *serveConfig
 		}
 	}
 	if len(given) > 0 {
-		notice("%s deprecated: use listen: and tls: in a config file (see desk serve init)",
+		notice("%s deprecated: use listen: and tls: in a config file (see desk serve standalone init)",
 			joinFlags(given))
 	}
 

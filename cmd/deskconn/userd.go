@@ -361,12 +361,12 @@ func noStandaloneUsersHelp(configPath string) string {
 			"    - username: bob             # logs in with a key (make one with desk keygen)\n"+
 			"      authorized-keys:\n"+
 			"        - <public-key>\n"+
-			"(The sample from desk serve init has these commented out.)", configPath)
+			"(The sample from desk serve standalone init has these commented out.)", configPath)
 	}
 	return "standalone mode needs someone allowed to connect, for example:\n" +
 		"  desk serve standalone                         you, with a password typed in\n" +
 		"  desk serve standalone --public-key KEY        you, with a key (make one with desk keygen)\n" +
-		"  desk serve standalone --config deskconn.yaml  users from a config file (see desk serve init)"
+		"  desk serve standalone --config deskconn.yaml  users from a config file (see desk serve standalone init)"
 }
 
 // parseUserFlag parses a value of the deprecated --user, username:password.

@@ -34,7 +34,7 @@ Anything beyond one user and the default listeners goes in a config file, which 
 quick-start flags:
 
 ```bash
-desk serve init                                 # writes ./deskconn.yaml, with every setting explained
+desk serve standalone init                      # writes ./deskconn.yaml, with every setting explained
 desk serve standalone --config deskconn.yaml
 ```
 

@@ -234,15 +234,18 @@ func TestParseSize(t *testing.T) {
 func TestServeCommandParsing(t *testing.T) {
 	const withConfig = "--config x.yaml"
 	for subcommand, flagSets := range map[string][]string{
-		"":             {"", "--mode user", "--mode root --socket s", withConfig},
-		modeManaged:    {"", withConfig},
-		modeStandalone: {"", "--public-key k", withConfig},
-		"privileged":   {"--socket s", "--socket s --detach"},
-		"init":         {"", "--force x.yaml"},
+		"":                {"", "--mode user", "--mode root --socket s", withConfig},
+		modeManaged:       {"", withConfig},
+		modeStandalone:    {"", "--public-key k", withConfig},
+		"standalone init": {"", "--force x.yaml"},
+		"privileged":      {"--socket s", "--socket s --detach"},
 	} {
 		want := serveCmd + " " + subcommand
-		if subcommand == "" {
+		switch subcommand {
+		case "":
 			want = serveCmd + " run" // plain desk serve: the hidden default
+		case modeStandalone:
+			want = serveCmd + " standalone run" // plain desk serve standalone: the hidden default
 		}
 		for _, flags := range flagSets {
 			args := append(append([]string{serveCmd}, strings.Fields(subcommand)...), strings.Fields(flags)...)

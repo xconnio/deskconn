@@ -407,7 +407,7 @@ func checkUsers(users []serveConfigUser) error {
 	return nil
 }
 
-// sampleServeConfig is what desk serve init writes: every standalone setting, with its default.
+// sampleServeConfig is what desk serve standalone init writes: every standalone setting, with its default.
 const sampleServeConfig = `# Config for "desk serve standalone --config <this file>": this machine served directly
 # to the users below, without the DeskConn cloud.
 
