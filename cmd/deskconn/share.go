@@ -23,6 +23,7 @@ type shareCommands struct {
 	path   *kingpin.CmdClause
 	secret *kingpin.CmdClause
 	ls     *kingpin.CmdClause
+	lsAll  *bool
 	revoke *kingpin.CmdClause
 
 	pathTarget  *string
@@ -61,7 +62,9 @@ func registerShareCommands(app *kingpin.Application) *shareCommands {
 	cmds.secret = shareCmd.Command("secret", "Share a secret, read from standard input or typed in")
 	cmds.secretRules = shareRules(cmds.secret, "How many times it may be revealed (default 1)")
 
-	cmds.ls = shareCmd.Command("ls", "List your shares")
+	cmds.ls = shareCmd.Command("ls", "List your shares available now")
+	cmds.lsAll = cmds.ls.Flag("all",
+		"Also list shares not available now: scheduled, expired, used up or revoked").Short('a').Bool()
 
 	cmds.revoke = shareCmd.Command("revoke", "Revoke a share: its link stops working")
 	cmds.revokeID = cmds.revoke.Arg("id", "Share ID, as desk share ls lists it (after --, if it starts with -)").
@@ -83,7 +86,7 @@ func dispatchShareCommand(parsedCmd string, cmds *shareCommands, cfgDirectory st
 		exitOnErr(err)
 		exitOnErr(makeShare(cfgDirectory, "", "", secret, cmds.secretRules))
 	case cmds.ls.FullCommand():
-		exitOnErr(listShares(cfgDirectory))
+		exitOnErr(listShares(cfgDirectory, *cmds.lsAll))
 	case cmds.revoke.FullCommand():
 		exitOnErr(deskconn.RevokeShare(context.Background(), cfgDirectory, *cmds.revokeID))
 		fmt.Printf("revoked %s\n", *cmds.revokeID)
@@ -199,7 +202,7 @@ func readShareSecret() (string, error) {
 	return text, nil
 }
 
-func listShares(cfgDirectory string) error {
+func listShares(cfgDirectory string, all bool) error {
 	items, err := deskconn.ListShares(context.Background(), cfgDirectory)
 	if err != nil {
 		return err
@@ -207,6 +210,9 @@ func listShares(cfgDirectory string) error {
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintln(w, "ID\tNAME\tMACHINE\tFOR\tDOWNLOADS\tSTATUS\tUNTIL")
 	for _, item := range items {
+		if !all && item.Status != "available" {
+			continue
+		}
 		who := "anyone with the link"
 		if len(item.Recipients) > 0 {
 			who = strings.Join(item.Recipients, ",")

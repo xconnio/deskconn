@@ -160,6 +160,7 @@ func groupHelpExamples(group string) []string {
 			"desk share office:/tmp/build.zip --for alice@example.com --expires 2h",
 			"desk share secret --downloads 1",
 			"desk share ls",
+			"desk share ls --all",
 			"desk share revoke <id>",
 		}
 	case "user":
