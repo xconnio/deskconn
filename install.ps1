@@ -46,7 +46,7 @@ try {
     Write-Host "Extracting archive..."
     Expand-Archive -Path $ArchivePath -DestinationPath $TmpDir -Force
 
-    # One binary: the CLI, and with "serve --mode user" the user daemon.
+    # One binary: the CLI, and with "serve managed" the user daemon.
     $DeskconnExe = Join-Path $TmpDir 'deskconn.exe'
     if (-not (Test-Path $DeskconnExe)) {
         Write-Error "Release archive does not contain the deskconn binary."
@@ -108,7 +108,7 @@ Write-Host "Setting up scheduled task for $ServiceName..."
 $UserId = "$env:USERDOMAIN\$env:USERNAME"
 
 $Action = New-ScheduledTaskAction -Execute (Join-Path $ExecDir 'deskconn.exe') `
-    -Argument 'serve --mode user' -WorkingDirectory $ExecDir
+    -Argument 'serve managed' -WorkingDirectory $ExecDir
 $Trigger = New-ScheduledTaskTrigger -AtLogOn -User $UserId
 $Principal = New-ScheduledTaskPrincipal -UserId $UserId -LogonType Interactive -RunLevel Limited
 $Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `

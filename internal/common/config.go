@@ -41,7 +41,7 @@ type ScreenshotConfig struct {
 	Enabled bool `yaml:"enabled,omitempty"`
 }
 
-// StandaloneMachine is a machine served without an account (desk serve --mode standalone),
+// StandaloneMachine is a machine served without an account (desk serve standalone),
 // saved on this client with "desk machine add" to connect to directly at URL. It
 // authenticates as Username with PrivateKey if set, otherwise with a password asked for on
 // connecting.

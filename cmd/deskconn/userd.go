@@ -33,16 +33,15 @@ const streamCloseGrace = 500 * time.Millisecond
 // directory.
 const standaloneUsersFile = "standalone-users.db"
 
-// runUserd is the user daemon: the machine's APIs and its connectivity (xconn).
-func runUserd(flags userdFlags, standalone bool) {
+// runUserd is the user daemon: the machine's APIs and its connectivity (xconn), managed
+// through the cloud or standalone, as settings say.
+func runUserd(settings serveSettings) {
 	detachConsole()
+	standalone := settings.standalone
 
-	fixedUsers, err := standaloneAuth(flags, standalone)
+	fixedUsers, err := standaloneAuth(settings.users, standalone)
 	if err != nil {
 		serveFatalf("%v", err)
-	}
-	if (*flags.standaloneCert == "") != (*flags.standaloneKey == "") {
-		serveFatalf("--tls-cert and --tls-key go together")
 	}
 
 	cfgDirectory, err := common.CfgDirectory()
@@ -66,23 +65,21 @@ func runUserd(flags userdFlags, standalone bool) {
 			serveFatalf("standalone: %v", err)
 		}
 		if count == 0 {
-			serveFatalf("%s", noStandaloneUsersHelp(flags.configPath))
+			serveFatalf("%s", noStandaloneUsersHelp(settings.configPath))
 		}
 		if added := count - len(fixedUsers); added > 0 {
 			log.Printf("standalone: %d user(s) added since, in %s", added, standaloneUsersFile)
 		}
-		if !slices.ContainsFunc(fixedUsers, func(user userd.StandaloneUser) bool {
-			return user.Role == common.RoleAdmin
-		}) {
-			log.Warnf("standalone: no %s user, so users can't be added or removed while serving",
-				common.RoleAdmin)
-		}
 
-		standaloneConfig, err = newStandaloneConfig(cfgDirectory, flags)
+		var certs standaloneCertificates
+		standaloneConfig, certs, err = newStandaloneConfig(cfgDirectory, settings)
 		if err != nil {
 			log.Fatalf("standalone: %v", err)
 		}
 		standaloneConfig.Authenticator = standaloneUsers
+		logStandaloneHints(standaloneConfig, certs, settings.users)
+	} else {
+		log.Infof("to share this machine:  desk machine user add <machine> someone@example.com")
 	}
 
 	// XConn runs in this process. Its app layer serves the local realm over Unix
@@ -113,7 +110,7 @@ func runUserd(flags userdFlags, standalone bool) {
 	}
 
 	deskconnApis := userd.NewDeskconn(isDesktop, cfgDirectory)
-	deskconnApis.SetTerminalHistoryLimits(int(*flags.terminalHistory), int(*flags.terminalHistoryTotal))
+	deskconnApis.SetTerminalHistoryLimits(settings.terminalHistory, settings.terminalHistoryTotal)
 	var access *xconnd.Access
 	if standaloneUsers != nil {
 		deskconnApis.ServeStandaloneUsers(standaloneUsers)
@@ -178,8 +175,8 @@ func runUserd(flags userdFlags, standalone bool) {
 			return
 		}
 
-		// Standalone: serve the machine realm over QUIC and/or WebTransport to the --user and
-		// --config users, with no cloud account.
+		// Standalone: serve the machine realm over its listeners to its users, with no cloud
+		// account.
 		if err := xconnd.RunStandalone(ctx, xconnApp, standaloneConfig); err != nil {
 			log.Fatalf("standalone: %v", err)
 		}
@@ -200,81 +197,138 @@ func runUserd(flags userdFlags, standalone bool) {
 	<-xconnDone
 }
 
-// newStandaloneConfig serves the standalone machine realm over flags' transports (see the
-// transport* constants) with the certificate in --tls-cert/--tls-key, or else a self-signed one
+// standaloneCertificates are the certificates standalone mode serves: the global one and
+// each listener's own, by transport, and whether the global one is the generated self-signed one.
+type standaloneCertificates struct {
+	global     tls.Certificate
+	selfSigned bool
+	own        map[string]tls.Certificate
+}
+
+// of is the certificate transport's listener serves.
+func (certs standaloneCertificates) of(transport string) (tls.Certificate, bool) {
+	if cert, ok := certs.own[transport]; ok {
+		return cert, false
+	}
+	return certs.global, certs.selfSigned
+}
+
+// newStandaloneConfig serves the standalone machine realm over settings' listeners, those
+// with TLS with their own certificate or else the global one: settings' or a self-signed one
 // kept in cfgDirectory, whose fingerprint clients pin with desk machine add --cert-hash.
-func newStandaloneConfig(cfgDirectory string, flags userdFlags) (*xconnd.StandaloneConfig, error) {
-	var cert tls.Certificate
+func newStandaloneConfig(cfgDirectory string, settings serveSettings) (*xconnd.StandaloneConfig,
+	standaloneCertificates, error) {
+	certs := standaloneCertificates{own: map[string]tls.Certificate{}}
 	var err error
-	if *flags.standaloneCert != "" {
-		cert, err = tls.LoadX509KeyPair(*flags.standaloneCert, *flags.standaloneKey)
+	if settings.tls != nil {
+		certs.global, err = tls.LoadX509KeyPair(settings.tls.Cert, settings.tls.Key)
 	} else {
-		cert, err = common.LoadOrCreateCertificate(filepath.Join(cfgDirectory, "standalone-cert.pem"),
+		certs.selfSigned = true
+		certs.global, err = common.LoadOrCreateCertificate(filepath.Join(cfgDirectory, "standalone-cert.pem"),
 			filepath.Join(cfgDirectory, "standalone-key.pem"))
 	}
 	if err != nil {
-		return nil, err
+		return nil, certs, err
 	}
 	config := &xconnd.StandaloneConfig{
-		TLSConfig:  &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13},
+		TLSConfig:  &tls.Config{Certificates: []tls.Certificate{certs.global}, MinVersion: tls.VersionTLS13},
 		Realm:      common.StandaloneRealm,
 		ICEServers: xconnd.ICEServers(),
 	}
-	for _, transport := range *flags.standaloneTransports {
-		switch transport {
+	for _, listener := range settings.listeners {
+		var own *tls.Certificate
+		if listener.tls != nil {
+			cert, err := tls.LoadX509KeyPair(listener.tls.Cert, listener.tls.Key)
+			if err != nil {
+				return nil, certs, fmt.Errorf("listen: %s: %w", listener.transport, err)
+			}
+			certs.own[listener.transport] = cert
+			own = &cert
+		}
+		switch listener.transport {
 		case transportQUIC:
-			config.QUICAddress = *flags.standaloneQUICAddr
+			config.QUICAddress, config.QUICCertificate = listener.address, own
 		case transportYamux:
-			config.YamuxAddress = *flags.standaloneYamuxAddr
+			config.YamuxAddress = listener.address
 		case transportWebTransport:
-			config.WebTransportAddress = *flags.standaloneWTAddr
+			config.WebTransportAddress, config.WebTransportCertificate = listener.address, own
 		}
 	}
-	logCertificateHint(config, cert, *flags.standaloneCert == "")
-	return config, nil
+	return config, certs, nil
 }
 
-// logCertificateHint logs the certificate's fingerprint when the machine serves over TLS (QUIC
-// or WebTransport), for clients to pin with --cert-hash. For the generated self-signed
-// certificate, which clients can only pin, it logs the whole desk machine add command.
-func logCertificateHint(config *xconnd.StandaloneConfig, cert tls.Certificate, selfSigned bool) {
-	scheme, address := xconnd.SchemeQUIC, config.QUICAddress
-	if address == "" {
-		scheme, address = xconnd.SchemeWebTransport, config.WebTransportAddress
+// logStandaloneHints logs the desk commands to add this machine on a client, over the
+// listener best for it (QUIC, then WebTransport, then yamux), and for an admin to add users.
+func logStandaloneHints(config *xconnd.StandaloneConfig, certs standaloneCertificates, users []serveConfigUser) {
+	hintUser := ""
+	admin := slices.IndexFunc(users, func(user serveConfigUser) bool { return user.Role == common.RoleAdmin })
+	switch {
+	case admin >= 0:
+		hintUser = users[admin].Username
+	case len(users) > 0:
+		hintUser = users[0].Username
 	}
-	if address == "" {
+
+	if command := machineAddCommand(config, certs, hintUser); command != "" {
+		log.Infof("standalone: on a client:  %s", command)
+	}
+	logCertificateFingerprints(config, certs)
+	if admin < 0 {
+		log.Warnf("standalone: no %s user, so users can't be added or removed while serving: "+
+			"add role: %s to a user in the config file", common.RoleAdmin, common.RoleAdmin)
 		return
 	}
-	fingerprint := common.CertificateFingerprint(cert)
-	transport := "QUIC"
-	if scheme == xconnd.SchemeWebTransport {
-		transport = "WebTransport"
+	log.Infof("standalone: %s can add users while this runs:  "+
+		"desk machine user add <machine> <username> --public-key KEY", hintUser)
+}
+
+// logCertificateFingerprints logs the fingerprint of each TLS listener's certificate that
+// isn't the generated self-signed one, whose machineAddCommand pins, for clients that pin it.
+func logCertificateFingerprints(config *xconnd.StandaloneConfig, certs standaloneCertificates) {
+	for _, listener := range []struct{ transport, name, address string }{
+		{transportQUIC, "QUIC", config.QUICAddress},
+		{transportWebTransport, "WebTransport", config.WebTransportAddress},
+	} {
+		if cert, selfSigned := certs.of(listener.transport); listener.address != "" && !selfSigned {
+			log.Infof("standalone: %s certificate fingerprint (SHA-256) %s, for clients that pin it with "+
+				"--cert-hash", listener.name, common.CertificateFingerprint(cert))
+		}
+	}
+}
+
+// machineAddCommand is the desk machine add command that adds this machine on a client, as
+// username if there's one: over QUIC if it's served, else WebTransport, else yamux, pinning
+// the certificate if it's the self-signed one.
+func machineAddCommand(config *xconnd.StandaloneConfig, certs standaloneCertificates, username string) string {
+	scheme, transport, address := xconnd.SchemeQUIC, transportQUIC, config.QUICAddress
+	if address == "" {
+		scheme, transport, address = xconnd.SchemeWebTransport, transportWebTransport, config.WebTransportAddress
+	}
+	if address == "" {
+		scheme, transport, address = xconnd.SchemeYamux, transportYamux, config.YamuxAddress
 	}
 	host, port, err := net.SplitHostPort(address)
-	if !selfSigned || err != nil {
-		log.Infof("standalone: %s certificate fingerprint (SHA-256) %s, for clients that pin it with --cert-hash",
-			transport, fingerprint)
-		return
+	if err != nil {
+		return ""
 	}
 	if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
 		host = "<host>"
 	}
-	log.Infof("standalone: %s is using a self-signed certificate, so add this machine on clients with:", transport)
-	log.Infof("  desk machine add <name> --url %s://%s --cert-hash %s",
-		scheme, net.JoinHostPort(host, port), fingerprint)
+	command := fmt.Sprintf("desk machine add <machine> --url %s://%s", scheme, net.JoinHostPort(host, port))
+	if transport != transportYamux {
+		if cert, selfSigned := certs.of(transport); selfSigned {
+			command += " --cert-hash " + common.CertificateFingerprint(cert)
+		}
+	}
+	if username != "" {
+		command += " --username " + username
+	}
+	return command
 }
 
-// standaloneAuth gathers who may always connect in standalone mode, the --config users and the
-// --user ones, checking them. With logLogins set, it logs how each can log in.
-func standaloneAuth(flags userdFlags, logLogins bool) ([]userd.StandaloneUser, error) {
-	users := slices.Clone(flags.configUsers)
-	for _, value := range *flags.standaloneUsers {
-		user, err := parseUserFlag(value)
-		if err != nil {
-			return nil, err
-		}
-		users = append(users, user)
-	}
+// standaloneAuth gathers who may always connect in standalone mode, checking them. With
+// logLogins set, it logs how each can log in.
+func standaloneAuth(users []serveConfigUser, logLogins bool) ([]userd.StandaloneUser, error) {
 	if err := checkUsers(users); err != nil {
 		return nil, err
 	}
@@ -288,34 +342,34 @@ func standaloneAuth(flags userdFlags, logLogins bool) ([]userd.StandaloneUser, e
 			if user.Role == common.RoleAdmin {
 				role = common.RoleAdmin
 			}
-			log.Infof("standalone: user %s (%s) logs in with %s", user.Username, role, loginMethods(user))
+			log.Infof("standalone: %s (%s) logs in with %s", user.Username, role,
+				loginMethods(user.Password != "", len(user.AuthorizedKeys)))
 		}
 	}
 	return fixed, nil
 }
 
 // noStandaloneUsersHelp says how to let someone in when standalone mode has no one to: in
-// the config file at configPath, if one is used, or else with --user.
+// the config file at configPath, if one is used, or else with the quick start.
 func noStandaloneUsersHelp(configPath string) string {
 	if configPath != "" {
 		return fmt.Sprintf("%s has no users, so no one could connect in standalone mode. Add some under users:\n"+
 			"  users:\n"+
 			"    - username: alice           # logs in with a password\n"+
 			"      password: s3cret\n"+
+			"      role: admin               # may add users while the machine is served\n"+
 			"    - username: bob             # logs in with a key (make one with desk keygen)\n"+
 			"      authorized-keys:\n"+
 			"        - <public-key>\n"+
 			"(The sample from desk serve init has these commented out.)", configPath)
 	}
-	return "--mode standalone needs someone allowed to connect, for example:\n" +
-		"  desk serve --mode standalone --user alice:s3cret   alice logs in with a password\n" +
-		"  desk serve --config deskconn.yaml                  users from a config file, which can also log in\n" +
-		"                                                     with keys (see desk serve init)\n" +
-		"Repeat --user for more users."
+	return "standalone mode needs someone allowed to connect, for example:\n" +
+		"  desk serve standalone                         you, with a password typed in\n" +
+		"  desk serve standalone --public-key KEY        you, with a key (make one with desk keygen)\n" +
+		"  desk serve standalone --config deskconn.yaml  users from a config file (see desk serve init)"
 }
 
-// parseUserFlag parses a --user value, username:password. Users who log in with keys are
-// listed in a --config file instead.
+// parseUserFlag parses a value of the deprecated --user, username:password.
 func parseUserFlag(value string) (serveConfigUser, error) {
 	username, password, ok := strings.Cut(value, ":")
 	if !ok || username == "" || password == "" {
@@ -325,18 +379,19 @@ func parseUserFlag(value string) (serveConfigUser, error) {
 	return serveConfigUser{Username: username, Password: password}, nil
 }
 
-// loginMethods describes how user can log in, e.g. "a password and 2 keys".
-func loginMethods(user serveConfigUser) string {
+// loginMethods describes how a user with a password, or not, and keys can log in, e.g. "a
+// password and 2 keys".
+func loginMethods(password bool, keys int) string {
 	var methods []string
-	if user.Password != "" {
+	if password {
 		methods = append(methods, "a password")
 	}
-	switch n := len(user.AuthorizedKeys); n {
+	switch keys {
 	case 0:
 	case 1:
 		methods = append(methods, "a key")
 	default:
-		methods = append(methods, fmt.Sprintf("%d keys", n))
+		methods = append(methods, fmt.Sprintf("%d keys", keys))
 	}
 	return strings.Join(methods, " and ")
 }

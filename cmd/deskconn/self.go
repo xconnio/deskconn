@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -64,7 +65,7 @@ func dispatchSelfCommand(parsedCmd string, cmds *selfCommands, cfgDirectory stri
 }
 
 // The installed layout: the deskconn binary lives in ~/.local/lib/exec, desk on the PATH
-// is a symlink to it, and the deskconn service runs it as "deskconn serve --mode user".
+// is a symlink to it, and the deskconn service runs it as "deskconn serve managed".
 const (
 	binaryName = "deskconn"
 	cliName    = "desk"
@@ -122,6 +123,9 @@ func updateApp() error {
 		return err
 	}
 
+	if homeDir, err := os.UserHomeDir(); err == nil {
+		migrateServiceDefinition(homeDir)
+	}
 	if err := restartUserd(); err != nil {
 		return err
 	}
@@ -156,6 +160,37 @@ func restartUserd() error {
 		reportFullDiskAccess(homeDir)
 	}
 	return nil
+}
+
+// legacyServeArgs match how install.sh had the service run the daemon before desk serve
+// managed: "serve --mode user", in the systemd unit's ExecStart or the launchd plist's
+// ProgramArguments.
+var (
+	legacyUnitServe  = regexp.MustCompile(`(ExecStart=.*\bserve) --mode user\b`)
+	legacyPlistServe = regexp.MustCompile(`(<string>serve</string>)\s*<string>--mode</string>\s*<string>user</string>`)
+)
+
+// migrateServiceDefinition has the deskconn service, as install.sh set it up, run desk serve
+// managed rather than the deprecated desk serve --mode user. On macOS the launchd agent
+// takes the rewritten plist when it's next loaded (at login); until then it runs the alias.
+func migrateServiceDefinition(homeDir string) {
+	path, pattern, replacement := filepath.Join(homeDir, ".config", "systemd", "user", serviceName+".service"),
+		legacyUnitServe, "$1 managed"
+	if runtime.GOOS == goosDarwin {
+		path, pattern, replacement = launchdPlist(homeDir), legacyPlistServe,
+			"$1\n        <string>managed</string>"
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || !pattern.Match(data) {
+		return
+	}
+	if err := os.WriteFile(path, pattern.ReplaceAll(data, []byte(replacement)), 0o644); err != nil { //nolint:gosec
+		fmt.Fprintf(os.Stderr, "warning: couldn't update %s to run desk serve managed: %v\n", path, err)
+		return
+	}
+	if runtime.GOOS != goosDarwin {
+		_ = exec.Command("systemctl", "--user", "daemon-reload").Run()
+	}
 }
 
 func latestAppUpdate() (appUpdateResponse, error) {

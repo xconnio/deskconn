@@ -150,6 +150,9 @@ func groupHelpExamples(group string) []string {
 			"desk machine info office",
 			"desk machine add lab --url quic://lab.example.com:18081 --cert-hash <fingerprint> --private-key <key>",
 			"desk machine remove lab",
+			"desk machine user add lab bob --public-key <key>",
+			"desk machine user add office alice@example.com --role admin",
+			"desk machine invitation list",
 		}
 	case "share":
 		return []string{
@@ -159,6 +162,17 @@ func groupHelpExamples(group string) []string {
 			"desk share ls",
 			"desk share revoke <id>",
 		}
+	case "user":
+		return []string{
+			"desk machine user list office",
+			"desk machine user add lab bob --public-key <key>    # standalone: a username",
+			"desk machine user add office alice@example.com      # managed: an invitation",
+			"desk machine user role office alice@example.com admin",
+			"desk machine user remove office alice@example.com",
+		}
+	case "invitation":
+		return []string{"desk machine invitation list", "desk machine invitation accept <id>",
+			"desk machine invitation decline <id>"}
 	case "auth":
 		return []string{"desk auth login", "desk auth whoami", "desk auth logout"}
 	case "app":
@@ -175,10 +189,11 @@ func groupHelpExamples(group string) []string {
 		return []string{"desk self version", "desk self update"}
 	case "serve":
 		return []string{
-			"desk serve",
-			"desk serve --mode standalone --user alice:s3cret",
+			"desk serve managed",
+			"desk serve standalone                       # you, with a password typed in",
+			"desk serve standalone --public-key <key>    # you, with a key from desk keygen",
 			"desk serve init",
-			"desk serve --config deskconn.yaml",
+			"desk serve standalone --config deskconn.yaml",
 		}
 	default:
 		return nil

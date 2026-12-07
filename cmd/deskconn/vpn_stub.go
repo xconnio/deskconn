@@ -15,7 +15,7 @@ var errVPNUnsupported = errors.New("desk: vpn is not supported on this platform"
 
 // The vpn subcommand and the root helper it talks to are both Linux-only (TUN devices,
 // iptables) - see vpn.go, rootd.go and the rootd package. These stubs keep "desk vpn ..."
-// and desk serve --mode root valid everywhere, reporting them as unavailable
+// and desk serve privileged valid everywhere, reporting them as unavailable
 // here instead of failing to build.
 
 func runRootd(_ rootdFlags) {

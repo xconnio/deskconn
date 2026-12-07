@@ -135,7 +135,8 @@ sequence or a character split across reads is put together, and nothing is match
   width. The alternate screen keeps none: full-screen programs redraw it, and their redraws don't pile
   up. The normal screen and its history are kept while the alternate one is in use.
 - **Budgets.** Each session keeps up to 16 MiB of history, and all of a daemon's sessions up to 256 MiB:
-  `desk serve --terminal-history` and `--terminal-history-total`. Once the total runs low, a new session
+  `terminal: history` and `history-total` in the daemon's config file (`desk serve managed|standalone
+  --config`). Once the total runs low, a new session
   gets what's left, down to 1 MiB; then none starts (`limit`). When a session's history is full, the
   oldest lines go. The budget is the history's own: the screens (at most 1000 × 500 cells each), the
   parser (4 KiB of a sequence's data) and an attachment's queue (8 MiB beyond its snapshot) are bounded

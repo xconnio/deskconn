@@ -32,6 +32,9 @@ type machineCommands struct {
 	info       *kingpin.CmdClause
 	logs       *kingpin.CmdClause
 
+	users       *machineUserCommands
+	invitations *machineInvitationCommands
+
 	// Shared by ls and its lsShortcut.
 	lsRefresh  bool
 	lsDetailed bool
@@ -84,7 +87,7 @@ func registerMachineCommands(app *kingpin.Application, cfgDirectory string) *mac
 	cmds.attachName = cmds.attach.Flag("name", "Machine name").Short('n').String()
 	cmds.attachNoBrowser = cmds.attach.Flag("no-browser", "Print the approval URL instead of opening a browser").Bool()
 
-	cmds.add = machineCmd.Command("add", "Add a standalone machine (served with `desk serve --mode standalone`) "+
+	cmds.add = machineCmd.Command("add", "Add a standalone machine (served with `desk serve standalone`) "+
 		"to connect to directly")
 	cmds.addName = cmds.add.Arg("name", "Name to refer to the machine by").Required().String()
 	cmds.addURL = cmds.add.Flag("url", "The machine's URL: yamux://host:port (TCP, without TLS), "+
@@ -134,6 +137,8 @@ func registerMachineCommands(app *kingpin.Application, cfgDirectory string) *mac
 	cmds.logsSince = cmds.logs.Flag("since", "Show entries since duration ago (e.g. 1h, 30m)").String()
 	cmds.logsMode = modeFlag(cmds.logs, modeHelp)
 
+	cmds.users = registerMachineUserCommands(machineCmd, cfgDirectory)
+	cmds.invitations = registerMachineInvitationCommands(machineCmd)
 	return cmds
 }
 
@@ -176,7 +181,8 @@ func dispatchMachineCommand(parsedCmd string, cmds *machineCommands, cfgDirector
 		exitOnErr(streamMachineLogs(cfgDirectory, *cmds.logsMachine, *cmds.logsSource, *cmds.logsFollow,
 			*cmds.logsTail, *cmds.logsSince, *cmds.logsMode))
 	default:
-		return false
+		return dispatchMachineUserCommand(parsedCmd, cmds.users, cfgDirectory) ||
+			dispatchMachineInvitationCommand(parsedCmd, cmds.invitations, cfgDirectory)
 	}
 	return true
 }
@@ -185,6 +191,12 @@ func dispatchMachineCommand(parsedCmd string, cmds *machineCommands, cfgDirector
 // and the standalone machines saved on this client. Managed machines come from the cached
 // list unless refresh is set or there isn't one.
 func listMachines(cfgDirectory string, refresh, detailed bool) error {
+	// Asked for alongside the refresh, on a cloud connection of its own.
+	var invitations chan string
+	if refresh {
+		invitations = make(chan string, 1)
+		common.SafeGo(func() { invitations <- pendingInvitationsLine(cfgDirectory) })
+	}
 	standalone, err := deskconn.StandaloneMachines(cfgDirectory)
 	// An unreadable config is replaced by the refresh, as it was before standalone machines.
 	if err != nil && !refresh {
@@ -237,10 +249,21 @@ func listMachines(cfgDirectory string, refresh, detailed bool) error {
 			fmt.Fprintf(os.Stderr, "warning: %v\n", deskconn.AmbiguousMachineError(m.Name, machine))
 		}
 	}
-	if fetched {
-		return deskconn.CacheMachines(cfgDirectory, managed)
+	if !fetched {
+		return nil
 	}
-	return nil
+	// Only when the list came from the cloud: a listing of the cached machines doesn't wait
+	// for a connection of its own.
+	line := ""
+	if invitations != nil {
+		line = <-invitations
+	} else {
+		line = pendingInvitationsLine(cfgDirectory)
+	}
+	if line != "" {
+		fmt.Println(line)
+	}
+	return deskconn.CacheMachines(cfgDirectory, managed)
 }
 
 // managedMachinesToList returns the account's machines desk ls shows, and whether they were

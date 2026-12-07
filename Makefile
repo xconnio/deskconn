@@ -47,8 +47,8 @@ release-snapshot:
 release-check:
 	goreleaser check
 
-# One binary: the CLI, and with "serve --mode user|standalone|root" the user daemon or the
-# root helper. desk is built as a copy (rather than symlinked) so this works under whichever
+# One binary: the CLI, and with "serve managed|standalone|privileged" the user daemon or the
+# privileged helper. desk is built as a copy (rather than symlinked) so this works under whichever
 # shell make ends up using, including cmd.exe on Windows. On Windows, it also fetches the Wintun
 # driver "deskconn vpn connect" needs next to the binary, as installs have it.
 build: native-check
@@ -61,7 +61,7 @@ else
 endif
 
 run-userd:
-	go run github.com/xconnio/deskconn/cmd/deskconn serve --mode user
+	go run github.com/xconnio/deskconn/cmd/deskconn serve managed
 
 run-desk:
 	go run github.com/xconnio/deskconn/cmd/deskconn
