@@ -19,8 +19,9 @@ func (c *ClientSessions) ServeOwnMachine(open func(authID, authRole string) (*xc
 	c.openOwn = open
 }
 
-// ownMachineSession returns a session to this machine's own app layer, as the user signed in
-// on it, if realm is this machine's own and it's served here (ok).
+// ownMachineSession returns a session to this machine's own app layer, as its own user (see
+// ownUser), if realm is this machine's own and it's served here (ok). It needs neither the
+// account nor this machine attached to it.
 func (c *ClientSessions) ownMachineSession(realm, cfgDirectory string) (session *xconn.Session, ok bool,
 	err error) {
 	c.Lock()
@@ -29,12 +30,7 @@ func (c *ClientSessions) ownMachineSession(realm, cfgDirectory string) (session 
 	if open == nil || !deskconn.ThisMachine(cfgDirectory, realm) {
 		return nil, false, nil
 	}
-	// The user signed in here, as the machine knows them through the cloud: their sessions,
-	// and their access, are the same either way.
-	authID, _, err := common.ReadCredentials(cfgDirectory)
-	if err != nil {
-		return nil, true, err
-	}
+	authID := ownUser(cfgDirectory)
 
 	c.Lock()
 	defer c.Unlock()
@@ -48,4 +44,14 @@ func (c *ClientSessions) ownMachineSession(realm, cfgDirectory string) (session 
 	// Kept for the user's later streams: a stream lasts as long as the session it came on.
 	c.own[authID] = session
 	return session, true, nil
+}
+
+// ownUser is who this machine's own user is to it: the user signed in here, as the machine
+// knows them through the cloud, so their sessions and access are the same either way; or,
+// signed out, common.LocalUserAuthID.
+func ownUser(cfgDirectory string) string {
+	if authID, _, err := common.ReadCredentials(cfgDirectory); err == nil {
+		return authID
+	}
+	return common.LocalUserAuthID
 }

@@ -18,7 +18,7 @@ import (
 // connection the machine reports, dials agentSock  and relays.
 func RunAgentForward(ctx context.Context, mode, realm, cfgDirectory, agentSock string, ready chan<- error) error {
 	// Fail fast, through ready, for missing credentials or a password that can't be read.
-	if _, err := clientAuthenticator(realm, cfgDirectory); err != nil {
+	if err := checkCredentials(realm, cfgDirectory); err != nil {
 		ready <- err
 		return err
 	}

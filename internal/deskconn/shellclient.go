@@ -524,7 +524,7 @@ func awaitDaemonP2P(ctx context.Context, realm, cfgDirectory string) (*DaemonStr
 func RunShell(ctx context.Context, mode, realm, cfgDirectory string) error {
 	// Ask for a standalone machine's password, or fail for missing credentials, before
 	// runStreamCommand's setup timeout starts.
-	if _, err := clientAuthenticator(realm, cfgDirectory); err != nil {
+	if err := checkCredentials(realm, cfgDirectory); err != nil {
 		return err
 	}
 	return runStreamCommand(ctx, mode, realm, cfgDirectory, common.ShellControlMsg{})
