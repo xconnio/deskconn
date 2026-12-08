@@ -20,6 +20,8 @@ services:
     volumes:
       - ./current:/cloud-router:ro
       - /etc/letsencrypt:/etc/letsencrypt:ro
+      # The accounts database (router.yaml's iam.store).
+      - /var/lib/deskconn-router:/var/lib/deskconn-router
     networks:
       deskconn:
         aliases: [deskconn-cloud-router, deskconn-hub]

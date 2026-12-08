@@ -15,6 +15,9 @@ compose=(docker compose --project-directory "$home")
 exec 9>/run/lock/deskconn-xconn-deploy.lock
 flock -n 9
 
+# The accounts database's directory (router.yaml's iam.store).
+install -d -m 0700 /var/lib/deskconn-router
+
 container_is_running() {
   test "$(docker inspect --format '{{.State.Running}}' "$1" 2>/dev/null)" = true
 }
@@ -22,8 +25,8 @@ container_is_running() {
 wait_ready() {
   local started_at=$1
 
-  # Ready means XConn has loaded the machine realm list. Older XConn logs a
-  # bare "Ready"; 0.7.0 and later log "<time>  INFO Router ready (config ...)".
+  # Older XConn logs a bare "Ready"; 0.7.0 and later log
+  # "<time>  INFO Router ready (config ...)".
   for ((attempt = 0; attempt < 40; attempt++)); do
     if ! container_is_running "$router_name"; then
       break
