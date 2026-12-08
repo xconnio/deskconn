@@ -68,7 +68,7 @@ func PublicLink(siteURL string, id, secret []byte) string {
 func NamedLink(siteURL, shareID string) string { return siteURL + "/s/" + shareID }
 
 // NewID is random, but never starts with "-" once encoded (a first byte 0xf8-0xfb), so
-// `desk share revoke <id>` can't take it for a flag.
+// `desk share --revoke <id>` can't take it for a flag.
 func NewID() ([]byte, error) {
 	for {
 		id, err := randomBytes(idSize)

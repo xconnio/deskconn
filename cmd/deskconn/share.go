@@ -20,16 +20,13 @@ import (
 )
 
 type shareCommands struct {
-	path   *kingpin.CmdClause
-	secret *kingpin.CmdClause
-	ls     *kingpin.CmdClause
-	lsAll  *bool
-	revoke *kingpin.CmdClause
-
-	pathTarget  *string
-	pathRules   *shareRuleFlags
-	secretRules *shareRuleFlags
-	revokeID    *string
+	share  *kingpin.CmdClause
+	path   *string
+	secret *bool
+	list   *bool
+	all    *bool
+	revoke *string
+	rules  *shareRuleFlags
 }
 
 type shareRuleFlags struct {
@@ -40,60 +37,76 @@ type shareRuleFlags struct {
 	expires    *string
 }
 
-func shareRules(cmd *kingpin.CmdClause, downloadsHelp string) *shareRuleFlags {
+func shareRules(cmd *kingpin.CmdClause) *shareRuleFlags {
 	return &shareRuleFlags{
 		recipients: cmd.Flag("for", "Only these users may download it, once signed in (emails, comma-separated). "+
 			"Without it, anyone with the link may").Strings(),
-		downloads: cmd.Flag("downloads", downloadsHelp).Int(),
-		from:      cmd.Flag("from", "Downloads may start from this time (RFC 3339)").String(),
-		until:     cmd.Flag("until", "Downloads may start until this time (RFC 3339)").String(),
-		expires:   cmd.Flag("expires", "Downloads may start for this long, e.g. 2h or 7d (default 7d)").String(),
+		downloads: cmd.Flag("downloads",
+			"How many times it may be downloaded (default unlimited; a secret, once)").Int(),
+		from:    cmd.Flag("from", "Downloads may start from this time (RFC 3339)").String(),
+		until:   cmd.Flag("until", "Downloads may start until this time (RFC 3339)").String(),
+		expires: cmd.Flag("expires", "Downloads may start for this long, e.g. 2h or 7d (default 7d)").String(),
 	}
 }
 
 func registerShareCommands(app *kingpin.Application) *shareCommands {
-	shareCmd := app.Command("share", "Share files, folders and secrets through share.deskconn.com")
-	cmds := &shareCommands{}
-
-	cmds.path = shareCmd.Command("path", "Share a file or folder (the default: desk share <path>)").Default()
-	cmds.pathTarget = cmds.path.Arg("path", "A path on this machine, or machine:path").Required().String()
-	cmds.pathRules = shareRules(cmds.path, "How many times it may be downloaded (default unlimited)")
-
-	cmds.secret = shareCmd.Command("secret", "Share a secret, read from standard input or typed in")
-	cmds.secretRules = shareRules(cmds.secret, "How many times it may be revealed (default 1)")
-
-	cmds.ls = shareCmd.Command("ls", "List your shares available now")
-	cmds.lsAll = cmds.ls.Flag("all",
-		"Also list shares not available now: scheduled, expired, used up or revoked").Short('a').Bool()
-
-	cmds.revoke = shareCmd.Command("revoke", "Revoke a share: its link stops working")
-	cmds.revokeID = cmds.revoke.Arg("id", "Share ID, as desk share ls lists it (after --, if it starts with -)").
-		Required().String()
-	return cmds
+	cmd := app.Command("share", "Share files, folders and secrets through share.deskconn.com")
+	return &shareCommands{
+		share:  cmd,
+		path:   cmd.Arg("path", "A path on this machine, or machine:path").String(),
+		secret: cmd.Flag("secret", "Share a secret, read from standard input or typed in").Bool(),
+		list:   cmd.Flag("list", "List your shares available now").Short('l').Bool(),
+		all: cmd.Flag("all",
+			"With --list, also list shares not available now: scheduled, expired, used up or revoked").Short('a').Bool(),
+		revoke: cmd.Flag("revoke", "Revoke a share by ID, as --list lists it: its link stops working").
+			PlaceHolder("ID").String(),
+		rules: shareRules(cmd),
+	}
 }
 
 func dispatchShareCommand(parsedCmd string, cmds *shareCommands, cfgDirectory string) bool {
-	switch parsedCmd {
-	case cmds.path.FullCommand():
-		machine, path := "", *cmds.pathTarget
-		// C:\Users\me\f.txt is a path on this machine, not one on a machine called C.
-		if m, p := deskconn.ParseMachinePath(path); deskconn.IsRemotePath(path) && p != "" {
-			machine, path = m, p
-		}
-		exitOnErr(makeShare(cfgDirectory, machine, path, "", cmds.pathRules))
-	case cmds.secret.FullCommand():
-		secret, err := readShareSecret()
-		exitOnErr(err)
-		exitOnErr(makeShare(cfgDirectory, "", "", secret, cmds.secretRules))
-	case cmds.ls.FullCommand():
-		exitOnErr(listShares(cfgDirectory, *cmds.lsAll))
-	case cmds.revoke.FullCommand():
-		exitOnErr(deskconn.RevokeShare(context.Background(), cfgDirectory, *cmds.revokeID))
-		fmt.Printf("revoked %s\n", *cmds.revokeID)
-	default:
+	if parsedCmd != cmds.share.FullCommand() {
 		return false
 	}
+	exitOnErr(runShare(cmds, cfgDirectory))
 	return true
+}
+
+func runShare(cmds *shareCommands, cfgDirectory string) error {
+	modes := 0
+	for _, given := range []bool{*cmds.path != "", *cmds.secret, *cmds.list, *cmds.revoke != ""} {
+		if given {
+			modes++
+		}
+	}
+	switch {
+	case modes != 1:
+		return &usageError{msg: "give one of a path, --secret, --list or --revoke"}
+	case *cmds.all && !*cmds.list:
+		return &usageError{msg: "--all goes with --list"}
+	case (*cmds.list || *cmds.revoke != "") && cmds.rules.given():
+		return &usageError{msg: "--for, --downloads, --from, --until and --expires go with a path or --secret"}
+	case *cmds.list:
+		return listShares(cfgDirectory, *cmds.all)
+	case *cmds.revoke != "":
+		if err := deskconn.RevokeShare(context.Background(), cfgDirectory, *cmds.revoke); err != nil {
+			return wampError(err)
+		}
+		fmt.Printf("revoked %s\n", *cmds.revoke)
+		return nil
+	case *cmds.secret:
+		secret, err := readShareSecret()
+		if err != nil {
+			return err
+		}
+		return makeShare(cfgDirectory, "", "", secret, cmds.rules)
+	}
+	machine, path := "", *cmds.path
+	// C:\Users\me\f.txt is a path on this machine, not one on a machine called C.
+	if m, p := deskconn.ParseMachinePath(path); deskconn.IsRemotePath(path) && p != "" {
+		machine, path = m, p
+	}
+	return makeShare(cfgDirectory, machine, path, "", cmds.rules)
 }
 
 func makeShare(cfgDirectory, machine, path, secret string, rules *shareRuleFlags) error {
@@ -103,7 +116,7 @@ func makeShare(cfgDirectory, machine, path, secret string, rules *shareRuleFlags
 	}
 	shared, err := deskconn.Share(context.Background(), cfgDirectory, machine, path, secret, options)
 	if err != nil {
-		return err
+		return wampError(err)
 	}
 	what := shared.Name
 	switch {
@@ -120,6 +133,10 @@ func makeShare(cfgDirectory, machine, path, secret string, rules *shareRuleFlags
 	fmt.Fprintf(os.Stderr, "Shared %s with %s. This machine must be online for it to download.\n", what, who)
 	fmt.Println(shared.Link)
 	return nil
+}
+
+func (f *shareRuleFlags) given() bool {
+	return len(*f.recipients) > 0 || *f.downloads != 0 || *f.from != "" || *f.until != "" || *f.expires != ""
 }
 
 func (f *shareRuleFlags) options() (share.Options, error) {
@@ -205,7 +222,7 @@ func readShareSecret() (string, error) {
 func listShares(cfgDirectory string, all bool) error {
 	items, err := deskconn.ListShares(context.Background(), cfgDirectory)
 	if err != nil {
-		return err
+		return wampError(err)
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintln(w, "ID\tNAME\tMACHINE\tFOR\tDOWNLOADS\tSTATUS\tUNTIL")

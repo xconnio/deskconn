@@ -84,7 +84,7 @@ func TestShareKeyExchange(t *testing.T) {
 	}
 }
 
-// One in 64 random IDs would start with "-", which desk share revoke would take for a flag.
+// One in 64 random IDs would start with "-", which desk share --revoke would take for a flag.
 func TestNewShareIDNeverLooksLikeAFlag(t *testing.T) {
 	for range 2000 {
 		id, err := NewID()

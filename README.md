@@ -112,9 +112,9 @@ To share, pass the link `desk share` prints:
 ```sh
 desk share ~/report.pdf                         # anyone with the link, for 7 days
 desk share laptop:photos --for a@example.com    # only that user, once signed in
-echo "db-pass" | desk share secret              # revealed once
-desk share ls
-desk share revoke <id>                          # desk share revoke -- <id>, if it starts with -
+echo "db-pass" | desk share --secret            # revealed once
+desk share --list                               # --all adds expired, used up and revoked ones
+desk share --revoke <id>
 ```
 
 Whoever opens a shared folder browses it live, one folder at a time, with thumbnails and image,

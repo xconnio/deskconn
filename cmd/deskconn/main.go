@@ -63,7 +63,7 @@ func main() {
 	// A command given without the subcommand or machine it needs gets its usage, as
 	// an invalid command line.
 	if len(os.Args) == 2 {
-		if os.Args[1] == "shell" {
+		if os.Args[1] == "shell" || os.Args[1] == "share" {
 			app.Usage(os.Args[1:])
 			os.Exit(exitUsage)
 		}
