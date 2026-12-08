@@ -95,6 +95,15 @@ func commandHelpExamples(command string) []string {
 			"desk shell office -- uname -a",
 			"desk shell -A office",
 		}
+	case "share":
+		return []string{
+			"desk share report.pdf",
+			"desk share office:/tmp/build.zip --expires 2h",
+			"desk share --secret",
+			"desk share --list",
+			"desk share --list --all",
+			"desk share --revoke <id>",
+		}
 	case "notify":
 		return []string{
 			`desk notify laptop "Build finished"`,
@@ -159,15 +168,6 @@ func groupHelpExamples(group string) []string {
 			"desk machine user add lab bob --public-key <key>",
 			"desk machine user add office alice@example.com --role admin",
 			"desk machine invitation list",
-		}
-	case "share":
-		return []string{
-			"desk share ./report.pdf",
-			"desk share office:/tmp/build.zip --for alice@example.com --expires 2h",
-			"desk share secret --downloads 1",
-			"desk share ls",
-			"desk share ls --all",
-			"desk share revoke <id>",
 		}
 	case "user":
 		return []string{
