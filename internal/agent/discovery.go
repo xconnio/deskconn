@@ -79,27 +79,6 @@ func SummarizeAgentSessions(sessions []AgentSessionFile) []common.AgentSessionSu
 	return summaries
 }
 
-// AgentSessionDir returns where a pulled session file called name goes on this machine, for
-// the project at path (relative to homeDir).
-func AgentSessionDir(tool, homeDir, path, name string) (string, error) {
-	switch tool {
-	case common.ClaudeTool:
-		return filepath.Join(homeDir, ".claude", "projects", ClaudeProjectDir(homeDir, path)), nil
-	case common.CodexTool:
-		// Codex keeps sessions by day, as rollout-YYYY-MM-DDThh-mm-ss-<id>.jsonl.
-		date, ok := strings.CutPrefix(name, "rollout-")
-		if !ok || len(date) < len("2006-01-02") {
-			return "", fmt.Errorf("unexpected codex session file name %q", name)
-		}
-		day, err := time.Parse("2006-01-02", date[:len("2006-01-02")])
-		if err != nil {
-			return "", fmt.Errorf("unexpected codex session file name %q", name)
-		}
-		return filepath.Join(codexSessionsRoot(homeDir), day.Format("2006/01/02")), nil
-	}
-	return "", fmt.Errorf("unknown agent %q", tool)
-}
-
 // claudeDirUnsafe is every character Claude Code replaces with "-" when naming a project's
 // directory under ~/.claude/projects/.
 var claudeDirUnsafe = regexp.MustCompile(`[^a-zA-Z0-9]`)
@@ -542,16 +521,4 @@ func truncateTitle(s string) string {
 		return s[:AgentMaxTitleLen] + "…"
 	}
 	return s
-}
-
-// SessionsWithIDPrefix returns the sessions whose ID starts with prefix, as `desk agent ls`
-// shortens IDs.
-func SessionsWithIDPrefix(sessions []AgentSessionFile, prefix string) []AgentSessionFile {
-	var matches []AgentSessionFile
-	for _, s := range sessions {
-		if strings.HasPrefix(s.ID, prefix) {
-			matches = append(matches, s)
-		}
-	}
-	return matches
 }

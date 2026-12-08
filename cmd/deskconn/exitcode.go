@@ -10,7 +10,7 @@ import (
 	"github.com/xconnio/deskconn/internal/deskconn"
 )
 
-// Exit statuses. A command run on a machine (desk shell, file ls, agent resume --remote)
+// Exit statuses. A command run on a machine (desk shell, file ls, agent resume --machine)
 // exits with that command's own status instead; like ssh, a connection failure is 255
 // so it can be told apart from most of those.
 const (

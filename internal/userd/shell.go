@@ -246,7 +246,7 @@ func (p *interactiveShellSession) agentSockForAuthID(authID string) string {
 func (p *interactiveShellSession) startPtySession(transport shellTransport, shellID, agentSockPath,
 	dir, command string, cols, rows uint16, echo bool, args ...string) (
 	ptmx pty.Pty, startReader func(), err error) {
-	// Empty means home, and a relative dir is under it (`desk agent resume --remote` names a
+	// Empty means home, and a relative dir is under it (`desk agent resume --machine` names a
 	// project relative to home, to match it across machines).
 	if dir == "" || !filepath.IsAbs(dir) {
 		home, err := p.resolveStartDir("")

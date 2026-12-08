@@ -93,11 +93,9 @@ const (
 	ProcedureAppIcon          = "com.deskconn.app.icon"
 
 	ProcedureClaudeSessionList = "com.deskconn.claude.session.list"
-	ProcedureClaudeSessionPull = "com.deskconn.claude.session.pull"
 	ProcedureClaudeProjectList = "com.deskconn.claude.project.list"
 
 	ProcedureCodexSessionList = "com.deskconn.codex.session.list"
-	ProcedureCodexSessionPull = "com.deskconn.codex.session.pull"
 	ProcedureCodexProjectList = "com.deskconn.codex.project.list"
 
 	ProcedureGitStatus   = "com.deskconn.git.status"

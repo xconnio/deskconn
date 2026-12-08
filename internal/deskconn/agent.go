@@ -30,7 +30,7 @@ func CallAgentSessionList(machineSession *xconn.Session, tool, path string) ([]c
 		return nil, fmt.Errorf("failed to marshal request: %w", err)
 	}
 
-	procedure, _, _ := common.AgentProcedures(tool)
+	procedure, _ := common.AgentProcedures(tool)
 	respBytes, err := CallFileOp(machineSession, procedure, payload)
 	if err != nil {
 		return nil, err
@@ -45,48 +45,10 @@ func CallAgentSessionListProxy(localSession *xconn.Session, realm, tool,
 		return nil, fmt.Errorf("failed to marshal request: %w", err)
 	}
 
-	procedure, _, _ := common.AgentProcedures(tool)
+	procedure, _ := common.AgentProcedures(tool)
 	respBytes, err := agentProxyCall(localSession, realm, procedure, payload)
 	if err != nil {
 		return nil, err
 	}
 	return parseAgentSessionListResult(respBytes)
-}
-
-func parseAgentSessionPullResult(respBytes []byte) ([]common.AgentSessionBundle, error) {
-	var bundles []common.AgentSessionBundle
-	if err := json.Unmarshal(respBytes, &bundles); err != nil {
-		return nil, fmt.Errorf("failed to parse response: %w", err)
-	}
-	return bundles, nil
-}
-
-func CallAgentSessionPull(machineSession *xconn.Session, tool, path,
-	sessionID string) ([]common.AgentSessionBundle, error) {
-	payload, err := json.Marshal(common.AgentSessionPullArgs{Path: path, Tool: tool, SessionID: sessionID})
-	if err != nil {
-		return nil, fmt.Errorf("failed to marshal request: %w", err)
-	}
-
-	_, procedure, _ := common.AgentProcedures(tool)
-	respBytes, err := CallFileOp(machineSession, procedure, payload)
-	if err != nil {
-		return nil, err
-	}
-	return parseAgentSessionPullResult(respBytes)
-}
-
-func CallAgentSessionPullProxy(localSession *xconn.Session, realm, tool, path,
-	sessionID string) ([]common.AgentSessionBundle, error) {
-	payload, err := json.Marshal(common.AgentSessionPullArgs{Path: path, Tool: tool, SessionID: sessionID})
-	if err != nil {
-		return nil, fmt.Errorf("failed to marshal request: %w", err)
-	}
-
-	_, procedure, _ := common.AgentProcedures(tool)
-	respBytes, err := agentProxyCall(localSession, realm, procedure, payload)
-	if err != nil {
-		return nil, err
-	}
-	return parseAgentSessionPullResult(respBytes)
 }

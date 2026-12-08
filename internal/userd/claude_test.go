@@ -54,18 +54,3 @@ func TestClaudeSessionListHandlerNoMatchingSessionsReturnsEmpty(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, sessions)
 }
-
-func TestClaudeSessionPullHandlerMissingKeyExchange(t *testing.T) {
-	caller := setupDeskconnWithInstance(t)
-
-	callResp := caller.Call(common.ProcedureClaudeSessionPull).Send()
-	require.ErrorContains(t, callResp.Err, "no session keys")
-}
-
-func TestClaudeSessionPullHandlerNoMatchingSessionsErrors(t *testing.T) {
-	isolatedHome(t)
-	caller := setupDeskconnWithInstance(t)
-
-	_, err := deskconn.CallAgentSessionPull(caller, common.ClaudeTool, randomPath(t), "")
-	require.ErrorContains(t, err, "no local sessions found")
-}
