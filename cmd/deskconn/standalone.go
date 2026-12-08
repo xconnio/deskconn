@@ -35,6 +35,9 @@ func addStandaloneMachine(cfgDirectory string, machine common.StandaloneMachine)
 	if strings.TrimSpace(machine.Name) == "" || strings.ContainsAny(machine.Name, " \t\n:") {
 		return &usageError{msg: "machine name can't be empty or contain spaces or ':'"}
 	}
+	if machine.Name == common.ThisMachineName {
+		return &usageError{msg: fmt.Sprintf("%q names this machine itself; choose another name", machine.Name)}
+	}
 	u, err := connectivity.ParseStandaloneURL(machine.URL)
 	if err != nil {
 		return err

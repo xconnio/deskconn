@@ -235,7 +235,7 @@ func TerminalDial(mode, realm, cfgDirectory string) TerminalDialer {
 // TerminalRequest makes req, a list or a terminate, of realm's machine.
 func TerminalRequest(ctx context.Context, mode, realm, cfgDirectory string, req common.TerminalControlMsg) (
 	common.TerminalControlMsg, error) {
-	if _, err := clientAuthenticator(realm, cfgDirectory); err != nil {
+	if err := checkCredentials(realm, cfgDirectory); err != nil {
 		return common.TerminalControlMsg{}, err
 	}
 	ts, reply, err := TerminalDial(mode, realm, cfgDirectory)(ctx, req)

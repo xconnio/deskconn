@@ -40,6 +40,14 @@ const (
 
 	LocalRealm = "local.deskconn"
 
+	// ThisMachineRealm names this machine itself, attached or not: the daemon serves it in
+	// process, so it needs neither the account nor the network. ThisMachineName names it so.
+	ThisMachineRealm = "this-machine.deskconn"
+	ThisMachineName  = "local"
+	// LocalUserAuthID is who this machine's own user is to it while signed out: their sessions
+	// there are theirs, as the account's are once signed in.
+	LocalUserAuthID = "local-user"
+
 	// StandaloneRealm is the machine realm served in standalone mode.
 	StandaloneRealm = "com.deskconn.standalone"
 )

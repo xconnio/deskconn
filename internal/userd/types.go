@@ -186,10 +186,18 @@ func (c *ClientSessions) DisconnectAll() {
 	}
 }
 
+// errThisMachineStreamsOnly: this machine, not attached, is served only its streams, in
+// process (see ownMachineSession); there's no connection to it to make.
+var errThisMachineStreamsOnly = errors.New("this machine isn't attached, which this needs: " +
+	"attach it with desk machine attach")
+
 // EnsureMachineSession returns realm's machine session, connecting through the Hub if there's
 // none; XConn negotiates a direct path in the background, without holding up calls.
 func (c *ClientSessions) EnsureMachineSession(ctx context.Context, realm,
 	cfgDirectory string) (*xconn.Session, error) {
+	if realm == common.ThisMachineRealm {
+		return nil, errThisMachineStreamsOnly
+	}
 	c.Lock()
 	delete(c.disconnected, realm)
 	// Callers at once wait for one connection: each making its own, the last would replace

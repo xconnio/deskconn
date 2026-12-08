@@ -298,6 +298,17 @@ func CallFileOp(machineSession *xconn.Session, procedure string, payload []byte)
 	return common.EncryptedCall(machineSession, procedure, payload, enc)
 }
 
+// checkCredentials fails for credentials realm's machine needs that are missing, or asks for
+// a standalone machine's password, before a command sets up. This machine itself needs none:
+// the daemon serves it in process (see ThisMachine).
+func checkCredentials(realm, cfgDirectory string) error {
+	if ThisMachine(cfgDirectory, realm) {
+		return nil
+	}
+	_, err := clientAuthenticator(realm, cfgDirectory)
+	return err
+}
+
 // clientAuthenticator returns the authenticator this machine uses on realm's machine: the
 // one for a standalone machine's target, otherwise the cloud login's.
 func clientAuthenticator(realm, cfgDirectory string) (auth.ClientAuthenticator, error) {

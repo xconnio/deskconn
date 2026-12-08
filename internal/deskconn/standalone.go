@@ -74,6 +74,9 @@ func AddStandaloneMachine(cfgDirectory string, machine common.StandaloneMachine)
 	if err != nil {
 		return err
 	}
+	if machine.Name == common.ThisMachineName {
+		return fmt.Errorf("%q names this machine itself; choose another name", machine.Name)
+	}
 	for _, existing := range config.Standalone {
 		if existing.Name == machine.Name {
 			return fmt.Errorf("a standalone machine named %q already exists; remove it first with "+
@@ -166,6 +169,9 @@ func MachineRealm(machineName, cfgDirectory string) (string, error) {
 	if machineName == "" {
 		return "", errors.New("no machine given; see desk machine ls")
 	}
+	if machineName == common.ThisMachineName {
+		return ownRealm(cfgDirectory), nil
+	}
 	standalone, err := FindStandaloneMachine(cfgDirectory, machineName)
 	switch {
 	case err == nil:
@@ -182,8 +188,15 @@ func MachineRealm(machineName, cfgDirectory string) (string, error) {
 }
 
 // managedMachineRealm returns the realm of the account's machine machineName refers to,
-// fetching the account's machines if none are cached yet.
+// fetching the account's machines if none are cached yet. This machine resolves from its own
+// credentials when no cached machine is named so, as when signed out or offline.
 func managedMachineRealm(machineName, cfgDirectory string) (string, error) {
+	cached, _ := common.MachinesFromCfg(cfgDirectory)
+	if _, ok := ManagedMachineConflict(cached, machineName); !ok {
+		if realm, ok := thisMachineRealm(cfgDirectory, machineName); ok {
+			return realm, nil
+		}
+	}
 	machine, err := ManagedMachine(machineName, cfgDirectory)
 	if err != nil {
 		return "", err

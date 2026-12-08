@@ -455,7 +455,7 @@ func hasKey(in []byte, keys [][]byte) []byte {
 func RunTerminal(ctx context.Context, mode, realm, cfgDirectory string, req common.TerminalControlMsg) (
 	TerminalEnd, string, error) {
 	// Ask for a standalone machine's password, or fail for missing credentials, first.
-	if _, err := clientAuthenticator(realm, cfgDirectory); err != nil {
+	if err := checkCredentials(realm, cfgDirectory); err != nil {
 		return 0, "", err
 	}
 	fd := int(os.Stdin.Fd())      // #nosec
