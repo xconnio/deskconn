@@ -307,6 +307,32 @@ func (m *Manager) info(ctx context.Context, rec record) (*SessionInfo, error) {
 	return reply.Info, nil
 }
 
+// WorkDir is the directory owner's session id's shell is in now. It's found from /proc, so
+// elsewhere it isn't.
+func (m *Manager) WorkDir(ctx context.Context, owner, id string) (string, error) {
+	rec, err := m.ownedRecord(id, owner)
+	if err != nil {
+		return "", err
+	}
+	if rec.ShellPID <= 0 {
+		return "", ErrUnavailable
+	}
+	// The worker answering means its shell's PID wasn't reused, short of the moment between
+	// the shell exiting and the worker ending: then, it may be another of the user's processes.
+	if _, err := m.info(ctx, rec); err != nil {
+		return "", err
+	}
+	dir, err := os.Readlink(fmt.Sprintf("/proc/%d/cwd", rec.ShellPID))
+	if err != nil {
+		return "", err
+	}
+	// A directory since removed reads as "<dir> (deleted)", which no shell could start in.
+	if _, err := os.Stat(dir); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
 // Terminate ends owner's session id and its processes.
 func (m *Manager) Terminate(ctx context.Context, owner, id string) error {
 	rec, err := m.ownedRecord(id, owner)

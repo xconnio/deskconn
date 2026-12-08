@@ -246,7 +246,7 @@ func startWorker(spec Spec) (*worker, error) {
 		return nil, err
 	}
 	rec := record{Version: protocolVersion, ID: spec.ID, Owner: spec.Owner, Command: spec.Command,
-		Created: w.created, PID: os.Getpid(), Secret: spec.Secret, HistoryLimit: spec.HistoryLimit}
+		Created: w.created, PID: os.Getpid(), ShellPID: w.shellPID, Secret: spec.Secret, HistoryLimit: spec.HistoryLimit}
 	if err := writeRecord(spec.Dir, rec); err != nil {
 		w.procs.kill()
 		_ = listener.Close()

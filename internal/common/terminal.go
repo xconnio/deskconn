@@ -92,6 +92,10 @@ type TerminalControlMsg struct {
 	// HistoryGap, in the reply to create and attach, tells that some of the history the
 	// snapshot would restore is no longer kept.
 	HistoryGap bool `json:"history_gap,omitempty"`
+
+	// PrevSession, in a create with no Dir, is a session of the caller's whose shell's
+	// directory the new one starts in, if it can be found.
+	PrevSession string `json:"prev_session,omitempty"`
 }
 
 // TerminalSession describes a running session.
