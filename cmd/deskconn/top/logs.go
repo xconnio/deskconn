@@ -21,7 +21,6 @@ const (
 // topLogsView streams a machine's logs, following them as they come.
 type topLogsView struct {
 	target topTarget
-	mode   string
 	remote Remote
 	id     int
 
@@ -60,7 +59,7 @@ type (
 )
 
 func newTopLogsView(m *Model, target topTarget) *topLogsView {
-	return &topLogsView{target: target, mode: m.streamMode(), remote: m.remote, follow: true}
+	return &topLogsView{target: target, remote: m.remote, follow: true}
 }
 
 func (v *topLogsView) start(m *Model) tea.Cmd {
@@ -71,7 +70,7 @@ func (v *topLogsView) start(m *Model) tea.Cmd {
 	stream := topLogStream{chunks: make(chan []byte, 64), done: make(chan error, 1), cancel: cancel}
 	v.stream = stream
 	common.SafeGo(func() {
-		err := v.remote.Logs(ctx, v.mode, v.target.realm, v.source, chanWriter{ctx: ctx, chunks: stream.chunks})
+		err := v.remote.Logs(ctx, v.target.realm, v.source, chanWriter{ctx: ctx, chunks: stream.chunks})
 		stream.done <- err
 		close(stream.chunks)
 	})

@@ -2,9 +2,11 @@ package connectivity
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/xconnio/deskconn/internal/common"
@@ -123,7 +125,31 @@ func DaemonURI(cfgDirectory string) string {
 	return UnixSocketURI(filepath.Join(cfgDirectory, "deskconn.sock"))
 }
 
-// ConnectDaemon joins the current user's local daemon on each supported platform.
+// ErrDaemonUnavailable is the local daemon not answering on its socket: every command that
+// reaches a machine needs it, except on a standalone machine's connection of its own.
+var ErrDaemonUnavailable = errors.New("deskconn daemon unavailable")
+
+// ConnectDaemon joins the current user's local daemon on each supported platform. Failing,
+// it wraps ErrDaemonUnavailable and says how to start the daemon.
 func ConnectDaemon(ctx context.Context, cfgDirectory string) (*xconn.Session, error) {
-	return ConnectApp(ctx, filepath.Join(cfgDirectory, "deskconn.sock"), common.LocalRealm)
+	session, err := ConnectApp(ctx, filepath.Join(cfgDirectory, "deskconn.sock"), common.LocalRealm)
+	if err != nil {
+		return nil, fmt.Errorf("%w: start it with %s (%w)", ErrDaemonUnavailable, daemonStartHint(), err)
+	}
+	return session, nil
+}
+
+// daemonStartHint is how to start the daemon: as the installer set it up to run, or by hand
+// where it isn't set up that way (no systemd, a container).
+func daemonStartHint() string {
+	switch runtime.GOOS {
+	case "linux":
+		return "`systemctl --user start deskconn` or `desk serve managed`"
+	case "darwin":
+		return fmt.Sprintf("`launchctl kickstart gui/%d/com.deskconn.deskconn` or `desk serve managed`", os.Getuid())
+	case "windows":
+		return "`schtasks /run /tn DeskConn` or `desk serve managed`"
+	default:
+		return "`desk serve managed`"
+	}
 }

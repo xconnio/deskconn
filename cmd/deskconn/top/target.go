@@ -32,17 +32,6 @@ func standaloneTarget(machine common.StandaloneMachine) topTarget {
 	return topTarget{name: machine.Name, realm: common.StandaloneMachineRealm(machine.Name), standalone: machine.Name}
 }
 
-// streamMode selects the connection policy for shells, logs, and port forwards: the daemon's
-// connection to it when the daemon is running (direct once XConn has negotiated a direct path
-// in the background), otherwise a connection of its own through the router (which, unlike trying
-// a direct one first, doesn't print on the way).
-func (m *Model) streamMode() string {
-	if m.daemonUp {
-		return ""
-	}
-	return deskconn.ModeRouted
-}
-
 // fetchConnected asks the local daemon which machines it holds connections to. Without a
 // daemon, the list just shows no connections.
 func (m *Model) fetchConnected() tea.Cmd {
@@ -74,14 +63,13 @@ func (m *Model) ping(target topTarget) tea.Cmd {
 
 // shell opens a shell on target in the terminal, which desk top hands over until it ends.
 func (m *Model) shell(target topTarget) tea.Cmd {
-	shell := &topShell{target: target, mode: m.streamMode(), cfgDirectory: m.cfgDirectory}
+	shell := &topShell{target: target, cfgDirectory: m.cfgDirectory}
 	return tea.Exec(shell, func(err error) tea.Msg { return topShellDoneMsg{target: target, err: err} })
 }
 
 // topShell runs a shell on a machine, as desk shell does, in the terminal tea.Exec hands it.
 type topShell struct {
 	target       topTarget
-	mode         string
 	cfgDirectory string
 	stdout       io.Writer
 }
@@ -93,7 +81,7 @@ func (s *topShell) SetStderr(io.Writer)   {}
 func (s *topShell) Run() error {
 	// A clear screen, the shell's own output starting at the top.
 	_, _ = fmt.Fprintf(s.stdout, "\x1b[2J\x1b[HConnecting to %s…\r\n", s.target.name)
-	err := deskconn.RunShell(context.Background(), s.mode, s.target.realm, s.cfgDirectory)
+	err := deskconn.RunShell(context.Background(), "", s.target.realm, s.cfgDirectory)
 	// An interactive shell exits with its last command's status, which isn't the shell failing.
 	var exited *deskconn.ExitError
 	if errors.As(err, &exited) {
@@ -110,18 +98,16 @@ type Remote interface {
 	Ping(realm string) error
 	// Logs streams the machine's logs of source (a service or file, or "" for the system
 	// journal), following them, to out until ctx is done.
-	Logs(ctx context.Context, mode, realm, source string, out io.Writer) error
+	Logs(ctx context.Context, realm, source string, out io.Writer) error
 	// Forward forwards connections to port listen to port to until ctx is done: from this
 	// machine to the remote one, or, if reverse, from the remote one to this one.
-	Forward(ctx context.Context, mode, realm string, reverse bool, listen, to string) error
-	// Close closes the connections that Call and Ping keep.
+	Forward(ctx context.Context, realm string, reverse bool, listen, to string) error
+	// Close closes the connection to the local daemon that Call and Ping keep.
 	Close()
 }
 
-// topSessions are the real Remote. Calls go through the local daemon when it's running, on
-// its connection to the machine: direct once XConn has a direct path, and with the keys already
-// exchanged. Otherwise they go on connections of desk top's own, one per machine, kept for as
-// long as they work.
+// topSessions are the real Remote. Calls go through the local daemon, on its connection to the
+// machine: direct once XConn has a direct path, and with the keys already exchanged.
 type topSessions struct {
 	cfgDirectory string
 
@@ -132,45 +118,36 @@ type topSessions struct {
 	// connection it hasn't used yet, calls at once each exchange keys, and all but the
 	// last are refused for theirs.
 	proxying map[string]*sync.Mutex
-	byRealm  map[string]*topSession
-	dialing  map[string]chan struct{} // by realm, closed once the connection being made is made or fails
-}
-
-type topSession struct {
-	conn *connectivity.MachineConn
-	keys *common.SessionKeys
 }
 
 func newTopSessions(cfgDirectory string) *topSessions {
-	return &topSessions{cfgDirectory: cfgDirectory, ready: map[string]bool{}, proxying: map[string]*sync.Mutex{},
-		byRealm: map[string]*topSession{}, dialing: map[string]chan struct{}{}}
+	return &topSessions{cfgDirectory: cfgDirectory, ready: map[string]bool{}, proxying: map[string]*sync.Mutex{}}
 }
 
 const (
-	// topConnectTimeout bounds connecting to a machine, and a call through the daemon,
-	// which may have to connect to the machine first.
+	// topConnectTimeout bounds a call through the daemon, which may have to connect to the
+	// machine first.
 	topConnectTimeout = 15 * time.Second
 	// topDaemonTimeout bounds connecting to the local daemon.
 	topDaemonTimeout = 2 * time.Second
 )
 
-// viaDaemon returns the local daemon's session while the daemon is running, which calls to
-// machines then go through.
-func (s *topSessions) viaDaemon() *xconn.Session {
+// viaDaemon returns the local daemon's session, which calls to machines go through.
+func (s *topSessions) viaDaemon() (*xconn.Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.daemon != nil && s.daemon.Connected() {
-		return s.daemon
+		return s.daemon, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), topDaemonTimeout)
 	defer cancel()
 	daemon, err := connectivity.ConnectDaemon(ctx, s.cfgDirectory)
 	if err != nil {
 		s.daemon = nil
-		return nil
+		return nil, err
 	}
 	s.daemon = daemon
-	return daemon
+	return daemon, nil
 }
 
 // proxy calls procedure on realm's machine through the daemon, having it connect to the
@@ -204,69 +181,6 @@ func (s *topSessions) proxy(daemon *xconn.Session, realm, procedure string, args
 	return resp, resp.Err
 }
 
-// sessionFor returns realm's session, connecting first if there isn't one. Calls at once
-// share one connection.
-func (s *topSessions) sessionFor(realm string) (*topSession, error) {
-	s.mu.Lock()
-	for {
-		if session := s.byRealm[realm]; session != nil {
-			s.mu.Unlock()
-			return session, nil
-		}
-		dialing, ok := s.dialing[realm]
-		if !ok {
-			break
-		}
-		s.mu.Unlock()
-		<-dialing
-		s.mu.Lock()
-	}
-	dialing := make(chan struct{})
-	s.dialing[realm] = dialing
-	s.mu.Unlock()
-
-	session, err := s.dial(realm)
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.dialing, realm)
-	close(dialing)
-	if err != nil {
-		return nil, err
-	}
-	s.byRealm[realm] = session
-	return session, nil
-}
-
-func (s *topSessions) dial(realm string) (*topSession, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), topConnectTimeout)
-	defer cancel()
-	conn, err := connectivity.ConnectMachineRealmQUIC(ctx, realm, s.cfgDirectory)
-	if err != nil {
-		return nil, err
-	}
-	keys, err := common.ClientKeyExchange(conn.Session)
-	if err != nil {
-		closeMachineConn(conn)
-		return nil, err
-	}
-	return &topSession{conn: conn, keys: keys}, nil
-}
-
-// call runs fn on realm's session, connecting first if needed. A failed call drops the
-// session, so the next one starts on a fresh connection.
-func (s *topSessions) call(realm string, fn func(*topSession) error) error {
-	session, err := s.sessionFor(realm)
-	if err != nil {
-		return err
-	}
-	if err := fn(session); err != nil {
-		s.drop(realm)
-		return err
-	}
-	return nil
-}
-
 func (s *topSessions) Call(realm, procedure string, args, result any) error {
 	payload := []byte{}
 	if args != nil {
@@ -275,74 +189,47 @@ func (s *topSessions) Call(realm, procedure string, args, result any) error {
 			return err
 		}
 	}
-	if daemon := s.viaDaemon(); daemon != nil {
-		resp, err := s.proxy(daemon, realm, common.ProcedureProxyFileOp, realm, procedure, payload)
-		if err != nil {
-			return err
-		}
-		data, err := resp.ArgBytes(0)
-		if err != nil {
-			return err
-		}
-		return json.Unmarshal(data, result)
+	daemon, err := s.viaDaemon()
+	if err != nil {
+		return err
 	}
-	return s.call(realm, func(session *topSession) error {
-		data, err := common.EncryptedCall(session.conn.Session, procedure, payload, session.keys)
-		if err != nil {
-			return err
-		}
-		return json.Unmarshal(data, result)
-	})
-}
-
-func (s *topSessions) drop(realm string) {
-	s.mu.Lock()
-	session := s.byRealm[realm]
-	delete(s.byRealm, realm)
-	s.mu.Unlock()
-	if session != nil {
-		closeMachineConn(session.conn)
+	resp, err := s.proxy(daemon, realm, common.ProcedureProxyFileOp, realm, procedure, payload)
+	if err != nil {
+		return err
 	}
+	data, err := resp.ArgBytes(0)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, result)
 }
 
 func (s *topSessions) Ping(realm string) error {
-	if daemon := s.viaDaemon(); daemon != nil {
-		_, err := s.proxy(daemon, realm, common.ProcedureProxyPing, realm)
+	daemon, err := s.viaDaemon()
+	if err != nil {
 		return err
 	}
-	return s.call(realm, func(session *topSession) error {
-		ctx, cancel := context.WithTimeout(context.Background(), topConnectTimeout)
-		defer cancel()
-		return session.conn.Call(common.ProcedurePing).SendContext(ctx).Err
-	})
+	_, err = s.proxy(daemon, realm, common.ProcedureProxyPing, realm)
+	return err
 }
 
-func (s *topSessions) Logs(ctx context.Context, mode, realm, source string, out io.Writer) error {
-	return deskconn.RunLogs(ctx, mode, realm, s.cfgDirectory, source, true, topLogTail, "", out)
+func (s *topSessions) Logs(ctx context.Context, realm, source string, out io.Writer) error {
+	return deskconn.RunLogs(ctx, "", realm, s.cfgDirectory, source, true, topLogTail, "", out)
 }
 
-func (s *topSessions) Forward(ctx context.Context, mode, realm string, reverse bool, listen, to string) error {
+func (s *topSessions) Forward(ctx context.Context, realm string, reverse bool, listen, to string) error {
 	if reverse {
-		return deskconn.RunPortReverse(ctx, mode, realm, s.cfgDirectory, listen, to)
+		return deskconn.RunPortReverse(ctx, "", realm, s.cfgDirectory, listen, to)
 	}
-	return deskconn.RunPortForward(ctx, mode, realm, s.cfgDirectory, to, listen)
+	return deskconn.RunPortForward(ctx, "", realm, s.cfgDirectory, to, listen)
 }
 
 func (s *topSessions) Close() {
 	s.mu.Lock()
-	daemon, sessions := s.daemon, s.byRealm
-	s.daemon, s.byRealm = nil, map[string]*topSession{}
+	daemon := s.daemon
+	s.daemon = nil
 	s.mu.Unlock()
 	if daemon != nil {
 		_ = daemon.Leave()
 	}
-	for _, session := range sessions {
-		closeMachineConn(session.conn)
-	}
-}
-
-// closeMachineConn leaves conn's session and closes the connection under it.
-func closeMachineConn(conn *connectivity.MachineConn) {
-	_ = conn.Close()
-	_ = conn.Connection().Close()
 }

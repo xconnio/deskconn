@@ -146,31 +146,21 @@ func openTerminalStream(ctx context.Context, mode, realm, cfgDirectory string) (
 	stream net.Conn, release func(), toDirect func(context.Context) error, err error) {
 	var session common.StreamSession
 	transport := "QUIC"
-	switch mode {
-	case ModeDirect:
-		p2p, err := ConnectMachineRealmP2PSession(ctx, realm, cfgDirectory)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		session, release, transport = p2p, func() { _ = p2p.Close() }, "WebRTC"
-	default:
-		if mode != ModeRouted {
-			daemon, err := DialDaemonStreams(ctx, realm, cfgDirectory)
-			if err == nil {
-				session, release, transport = daemon, func() { _ = daemon.Close() }, "local daemon"
-				if !daemon.P2P() {
-					toDirect = func(ctx context.Context) error { return awaitDaemonDirect(ctx, realm, cfgDirectory) }
-				}
-				break
-			} else if !errors.Is(err, ErrDaemonUnavailable) {
-				return nil, nil, nil, err
-			}
-		}
+	if mode == ModeRouted {
 		quic, err := connectivity.ConnectMachineRealmQUIC(ctx, realm, cfgDirectory)
 		if err != nil {
 			return nil, nil, nil, err
 		}
 		session, release = quic, func() { _ = quic.Connection().Close() }
+	} else {
+		daemon, err := DialDaemonStreams(ctx, realm, cfgDirectory)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		session, release, transport = daemon, func() { _ = daemon.Close() }, "local daemon"
+		if !daemon.P2P() {
+			toDirect = func(ctx context.Context) error { return awaitDaemonDirect(ctx, realm, cfgDirectory) }
+		}
 	}
 	stream, err = common.OpenRPCStream(ctx, session, common.ProcedureTerminalStream, false)
 	if err != nil {

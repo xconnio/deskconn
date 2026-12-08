@@ -89,10 +89,11 @@ sequenceDiagram
 
 Shell, exec, logs, port forwarding, agent forwarding and file transfer don't use procedure calls: they
 run on raw streams opened alongside the session (QUIC streams, or WebRTC data channels once XConn
-has a direct path to the device). By default the CLI opens those on the same persistent connection,
-through the daemon's stream proxy socket (`~/.deskconn/deskconn-streams.sock`), instead of connecting
-to the device itself. For standalone machines, the CLI can open its own connection when the local
-daemon is unavailable.
+has a direct path to the device). The CLI opens those on the same persistent connection, through the
+daemon's stream proxy on its socket (`~/.deskconn/deskconn.sock`), and never connects to a machine of
+the account itself: the daemon's connection decides whether a stream goes routed or direct. Without the
+daemon, the CLI fails and says how to start it. Only a standalone machine is reached on a routed
+connection of the CLI's own while the daemon isn't running, by every command but `desk top`.
 
 ```mermaid
 sequenceDiagram

@@ -58,9 +58,9 @@ func (m *Model) startForward(target topTarget, reverse bool, listen, to string) 
 	forward := &topForward{id: m.newID(), target: target, reverse: reverse, listen: listen, to: to,
 		started: time.Now(), cancel: cancel}
 	m.forwards = append(m.forwards, forward)
-	mode, realm, remote := m.streamMode(), target.realm, m.remote
+	realm, remote := target.realm, m.remote
 	run := func() tea.Msg {
-		err := remote.Forward(ctx, mode, realm, reverse, listen, to)
+		err := remote.Forward(ctx, realm, reverse, listen, to)
 		return topForwardEndedMsg{id: forward.id, err: err}
 	}
 	message := fmt.Sprintf("Forwarding %s → %s. See them all with f.", forward.from(), forward.dest())

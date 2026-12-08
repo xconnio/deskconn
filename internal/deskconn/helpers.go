@@ -186,20 +186,9 @@ func RemoveCredentialsFiles(cfgDirectory string) error {
 	return nil
 }
 
-// ConnectMachineRealmP2P connects directly to a machine via WebRTC P2P, using QUIC for signaling.
-func ConnectMachineRealmP2P(ctx context.Context, realm, cfgDirectory string) (*xconn.Session, error) {
-	webrtcSess, err := ConnectMachineRealmP2PSession(ctx, realm, cfgDirectory)
-	if err != nil {
-		return nil, err
-	}
-
-	return webrtcSess.Session, nil
-}
-
-// ConnectMachineRealmP2PSession is like ConnectMachineRealmP2P but returns the
-// full WebRTC session instead of just the WAMP session on top of it, giving
-// access to the shared PeerConnection: OpenChannel (for raw, non-WAMP data
-// channels such as the IP tunnel) and Connection (e.g. to inspect the
+// ConnectMachineRealmP2PSession connects directly to a machine via WebRTC P2P, using QUIC for
+// signaling. The WebRTC session gives access to the shared PeerConnection: OpenChannel (for
+// raw, non-WAMP data channels such as the IP tunnel) and Connection (e.g. to inspect the
 // selected ICE candidate pair).
 func ConnectMachineRealmP2PSession(
 	ctx context.Context, realm, cfgDirectory string,
