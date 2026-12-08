@@ -2,7 +2,6 @@ package deskconn
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -242,7 +241,7 @@ func uploadFiles(localPath, remotePath string, recursive bool, numWorkers int, p
 
 // UploadViaDaemon has the local daemon upload source to destination on realm's machine, printing
 // its progress to progress if set. Interrupted, it returns at once.
-func UploadViaDaemon(directory, realm, source, destination, mode string, streams int, progress io.Writer) error {
+func UploadViaDaemon(directory, realm, source, destination string, streams int, progress io.Writer) error {
 	source, err := filepath.Abs(source)
 	if err != nil {
 		return err
@@ -251,11 +250,11 @@ func UploadViaDaemon(directory, realm, source, destination, mode string, streams
 	defer cancel()
 	session, err := connectivity.ConnectDaemon(ctx, directory)
 	if err != nil {
-		return fmt.Errorf("connect to local daemon for upload: %w", err)
+		return err
 	}
 
 	call := session.Call(common.ProcedureProxyUpload).
-		Args(realm, source, destination, max(streams, 0), progress != nil, mode)
+		Args(realm, source, destination, max(streams, 0), progress != nil)
 	// XConn's RPC cancellation or session close can wait on its native runtime.
 	// Let the CLI exit on Ctrl+C so closing its socket also interrupts the daemon.
 	done := make(chan error, 1)
@@ -296,11 +295,11 @@ func sendWithProgress(ctx context.Context, call *xconn.CallRequest, progress io.
 	}
 }
 
-// TransferFiles runs transfer on a connection to realm: through the local daemon, or when the
-// daemon isn't running, over p2p, falling back to quic (only quic for a standalone machine).
+// TransferFiles runs transfer on a connection to realm: through the local daemon, or over quic
+// of its own for a standalone machine while the daemon isn't running.
 func TransferFiles(cfgDirectory, realm string, transfer func(common.StreamSession) error) error {
 	ctx := context.Background()
-	viaQUIC := func() error {
+	if DefaultMode(cfgDirectory, realm) == ModeRouted {
 		quicSess, err := connectivity.ConnectMachineRealmQUIC(ctx, realm, cfgDirectory)
 		if err != nil {
 			return err
@@ -309,23 +308,10 @@ func TransferFiles(cfgDirectory, realm string, transfer func(common.StreamSessio
 		return transfer(quicSess)
 	}
 
-	if DefaultMode(cfgDirectory, realm) == ModeRouted {
-		return viaQUIC()
-	}
-
 	daemon, err := DialDaemonStreams(ctx, realm, cfgDirectory)
-	if !errors.Is(err, ErrDaemonUnavailable) {
-		if err != nil {
-			return err
-		}
-		defer daemon.Close()
-		return transfer(daemon)
+	if err != nil {
+		return err
 	}
-	p2pSess, err := ConnectMachineRealmP2PSession(ctx, realm, cfgDirectory)
-	if err == nil {
-		defer func() { _ = p2pSess.Close() }()
-		return transfer(p2pSess)
-	}
-	fmt.Fprintln(os.Stderr, "direct connection unavailable, falling back to routed")
-	return viaQUIC()
+	defer daemon.Close()
+	return transfer(daemon)
 }

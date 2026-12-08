@@ -2,15 +2,12 @@ package deskconn
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/xconnio/deskconn/internal/common"
 	"github.com/xconnio/deskconn/internal/connectivity"
 	"github.com/xconnio/xconn/bindings/go"
 )
-
-var ErrDaemonUnavailable = errors.New("deskconn daemon unavailable")
 
 // DaemonStreams uses the daemon's cached machine session through ordinary RPCs.
 // Each forwarded stream pins its connection until it finishes.
@@ -23,7 +20,7 @@ type DaemonStreams struct {
 func DialDaemonStreams(ctx context.Context, realm, directory string) (*DaemonStreams, error) {
 	session, err := connectivity.ConnectDaemon(ctx, directory)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrDaemonUnavailable, err)
+		return nil, err
 	}
 	result := session.Call(common.ProcedureProxyStream).Args(realm, "").SendContext(ctx)
 	if result.Err != nil {

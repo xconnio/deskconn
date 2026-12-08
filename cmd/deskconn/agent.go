@@ -130,12 +130,9 @@ func connectAgentMachine(cfgDirectory, machine string) (*agentMachine, error) {
 		return nil, fmt.Errorf("unknown machine %q: %w", machine, err)
 	}
 
-	mode := deskconn.DefaultMode(cfgDirectory, realm)
-	session, err := deskconn.ConnectMachineSession(context.Background(), cfgDirectory, realm, mode)
+	session, err := deskconn.ConnectMachineSession(context.Background(), cfgDirectory, realm,
+		deskconn.DefaultMode(cfgDirectory, realm))
 	if err != nil {
-		if mode == "" {
-			return nil, fmt.Errorf("could not reach local daemon: %w", err)
-		}
 		return nil, err
 	}
 	if session.Proxied {

@@ -20,8 +20,9 @@ import (
 	"github.com/xconnio/deskconn/internal/connectivity"
 )
 
-// ModeRouted and ModeDirect are the connection policies every raw-stream
-// client entry point switches on.
+// ModeRouted is a connection of the client's own through the router, which a standalone
+// machine gets while the daemon isn't running (see DefaultMode). ModeDirect is only what
+// older clients may still ask the daemon's upload proxy for.
 const (
 	ModeRouted = "routed"
 	ModeDirect = "direct"
@@ -187,15 +188,6 @@ func finishShellHandshake(ctx context.Context, stream net.Conn, ctrl common.Shel
 		conn: conn, sendKey: sendKey, receiveKey: receiveKey,
 		shellID: ack.ShellID, token: ack.Token, cleanup: cleanup,
 	}, nil
-}
-
-func dialShellP2P(ctx context.Context, realm, cfgDirectory string,
-	ctrl common.ShellControlMsg) (*shellHandshakeResult, error) {
-	p2pSess, err := ConnectMachineRealmP2PSession(ctx, realm, cfgDirectory)
-	if err != nil {
-		return nil, err
-	}
-	return shellHandshakeOnStream(ctx, p2pSess, ctrl, realm, "WebRTC", func() { _ = p2pSess.Close() })
 }
 
 // dialShellDaemon opens the shell on userd's persistent connection.
@@ -380,12 +372,10 @@ func shellSetupContext(
 // Command/Args; RunShell leaves them empty for an interactive bash shell),
 // and Op/Cols/Rows are filled in here. mode selects the connection policy:
 //   - "routed": QUIC only, no upgrade attempt.
-//   - "direct": P2P only, no QUIC fast-start.
 //   - "" (default): use userd's persistent connection, on which XConn sends
 //     each new call direct once it has negotiated a direct path, otherwise
 //     through the Hub; the running PTY moves to the direct path once there
-//     is one. Without userd, fast-start on a QUIC connection of its own
-//     and migrate to P2P in the background.
+//     is one.
 //
 // It returns an *ExitError if the command exits nonzero, and a *ConnectionError if
 // the machine can't be reached or the connection drops before the command exits.
@@ -413,19 +403,10 @@ func runStreamCommand(ctx context.Context, mode, realm, cfgDirectory string, ctr
 	var err error
 	var primary *shellHandshakeResult
 	var daemon *DaemonStreams
-	switch mode {
-	case ModeDirect:
-		primary, err = dialShellP2P(setupCtx, realm, cfgDirectory, ctrl)
-	case ModeRouted:
+	if mode == ModeRouted {
 		primary, err = dialShellQUIC(setupCtx, realm, cfgDirectory, ctrl)
-	default:
-		daemon, err = DialDaemonStreams(setupCtx, realm, cfgDirectory)
-		switch {
-		case err == nil:
-			primary, err = dialShellDaemon(setupCtx, daemon, ctrl)
-		case errors.Is(err, ErrDaemonUnavailable):
-			primary, err = dialShellQUIC(setupCtx, realm, cfgDirectory, ctrl)
-		}
+	} else if daemon, err = DialDaemonStreams(setupCtx, realm, cfgDirectory); err == nil {
+		primary, err = dialShellDaemon(setupCtx, daemon, ctrl)
 	}
 	if setupErr := finishSetup(); setupErr != nil {
 		if primary != nil {
@@ -477,21 +458,16 @@ func runStreamCommand(ctx context.Context, mode, realm, cfgDirectory string, ctr
 	}
 	go shellPingLoop(active, done)
 
-	migrateCtrl := common.ShellControlMsg{
-		Op: common.ShellOpMigrate, OldID: primary.shellID, Token: primary.token,
-	}
-	switch {
-	case daemon != nil && !daemon.P2P():
+	if daemon != nil && !daemon.P2P() {
+		migrateCtrl := common.ShellControlMsg{
+			Op: common.ShellOpMigrate, OldID: primary.shellID, Token: primary.token,
+		}
 		go migrateShell(active, primary, func() (*shellHandshakeResult, error) {
 			p2p, err := awaitDaemonP2P(ctx, realm, cfgDirectory)
 			if err != nil {
 				return nil, err
 			}
 			return dialShellDaemon(ctx, p2p, migrateCtrl)
-		})
-	case daemon == nil && mode == "":
-		go migrateShell(active, primary, func() (*shellHandshakeResult, error) {
-			return dialShellP2P(ctx, realm, cfgDirectory, migrateCtrl)
 		})
 	}
 

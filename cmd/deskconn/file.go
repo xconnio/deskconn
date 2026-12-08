@@ -192,7 +192,7 @@ func copyFiles(cfgDirectory, src, dst string, recursive bool, streams int, progr
 				return err
 			}
 			if info.Mode().IsRegular() {
-				return deskconn.UploadViaDaemon(cfgDirectory, realm, src, dstPath, "", streams, progress)
+				return deskconn.UploadViaDaemon(cfgDirectory, realm, src, dstPath, streams, progress)
 			}
 		}
 		return deskconn.TransferFiles(cfgDirectory, realm, func(session common.StreamSession) error {

@@ -102,7 +102,7 @@ WebTransport. `desk machine remove office` removes the machine from the client a
 While the local daemon (`desk serve managed`) runs, commands reach a standalone machine through its persistent
 connection, as they do a machine of your account: `desk machine connect office` connects ahead of time, `desk ls`
 shows since when, and the daemon reconnects if the machine goes away, signed in or not. Without the daemon, each
-command connects on its own.
+command connects on its own, except `desk top`, which needs the daemon.
 
 A standalone machine's name can't be a name, alias or the start of an ID of one of your account's machines. If one
 of those gets the same name later, the CLI refuses to guess and `desk ls` warns about it: reach the managed machine

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -123,7 +124,7 @@ func TestDaemonUploadsLocalFileByPath(t *testing.T) {
 	destination := filepath.Join(t.TempDir(), "uploaded.bin")
 
 	var progress bytes.Buffer
-	require.NoError(t, deskconn.UploadViaDaemon(directory, streamProxyTestRealm, source, destination, "", 2,
+	require.NoError(t, deskconn.UploadViaDaemon(directory, streamProxyTestRealm, source, destination, 2,
 		&progress))
 	require.Contains(t, progress.String(), "source.bin")
 	uploaded, err := os.ReadFile(destination)
@@ -157,7 +158,22 @@ func TestDaemonStreamProxyRejectsNonStreamProcedures(t *testing.T) {
 
 func TestDaemonStreamsDaemonNotRunning(t *testing.T) {
 	_, err := deskconn.DialDaemonStreams(context.Background(), streamProxyTestRealm, t.TempDir())
-	require.ErrorIs(t, err, deskconn.ErrDaemonUnavailable)
+	require.ErrorIs(t, err, xconnd.ErrDaemonUnavailable)
+}
+
+// Without the daemon, a machine of the account isn't reached on a connection of the CLI's own.
+func TestStreamClientsNeedDaemon(t *testing.T) {
+	directory := t.TempDir()
+	require.ErrorIs(t, deskconn.RunLogs(t.Context(), "", streamProxyTestRealm, directory, "", false, 0, "",
+		io.Discard), xconnd.ErrDaemonUnavailable)
+	require.ErrorIs(t, deskconn.RunPortForward(t.Context(), "", streamProxyTestRealm, directory, "80", "0"),
+		xconnd.ErrDaemonUnavailable)
+	require.ErrorIs(t, deskconn.RunPortReverse(t.Context(), "", streamProxyTestRealm, directory, "80", "0"),
+		xconnd.ErrDaemonUnavailable)
+	require.ErrorIs(t, deskconn.TransferFiles(directory, streamProxyTestRealm,
+		func(common.StreamSession) error { return nil }), xconnd.ErrDaemonUnavailable)
+	require.ErrorIs(t, deskconn.UploadViaDaemon(directory, streamProxyTestRealm, "a", "b", 0, nil),
+		xconnd.ErrDaemonUnavailable)
 }
 
 func TestShellReportsMissingProcedure(t *testing.T) {

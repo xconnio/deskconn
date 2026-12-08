@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,9 +21,8 @@ import (
 // RunPortForward is the client entry point for `desk port forward`. It
 // listens on localPort and, for each accepted local connection, opens a
 // fresh RPC-associated duplex stream and asks the machine to dial remotePort, then
-// relays. mode picks "routed"/"direct" itself, or "" uses userd's persistent
-// connection, falling back (without userd) to trying P2P first, then QUIC
-// -- matching file transfer's default-mode policy.
+// relays. mode is "routed" for a connection of its own, or "" for userd's
+// persistent connection.
 func RunPortForward(ctx context.Context, mode, realm, cfgDirectory, remotePort, localPort string) error {
 	ln, err := net.Listen("tcp", "127.0.0.1:"+localPort)
 	if err != nil {
@@ -32,39 +30,7 @@ func RunPortForward(ctx context.Context, mode, realm, cfgDirectory, remotePort, 
 	}
 	defer ln.Close()
 
-	switch mode {
-	case ModeDirect:
-		p2pSess, err := ConnectMachineRealmP2PSession(ctx, realm, cfgDirectory)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = p2pSess.Close() }()
-		return acceptPortForwardLoopP2P(ctx, ln, p2pSess, remotePort)
-	case ModeRouted:
-		quicSess, err := connectivity.ConnectMachineRealmQUIC(ctx, realm, cfgDirectory)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = quicSess.Connection().Close() }()
-		return acceptPortForwardLoopQUIC(ctx, ln, quicSess, remotePort)
-	default:
-		daemon, err := DialDaemonStreams(ctx, realm, cfgDirectory)
-		if err == nil {
-			defer func() { _ = daemon.Close() }()
-			if daemon.P2P() {
-				return acceptPortForwardLoopP2P(ctx, ln, daemon, remotePort)
-			}
-			return acceptPortForwardLoopQUIC(ctx, ln, daemon, remotePort)
-		}
-		if !errors.Is(err, ErrDaemonUnavailable) {
-			return err
-		}
-		p2pSess, err := ConnectMachineRealmP2PSession(ctx, realm, cfgDirectory)
-		if err == nil {
-			defer func() { _ = p2pSess.Close() }()
-			return acceptPortForwardLoopP2P(ctx, ln, p2pSess, remotePort)
-		}
-		fmt.Fprintln(os.Stderr, "direct connection unavailable, falling back to routed")
+	if mode == ModeRouted {
 		quicSess, err := connectivity.ConnectMachineRealmQUIC(ctx, realm, cfgDirectory)
 		if err != nil {
 			return err
@@ -72,6 +38,15 @@ func RunPortForward(ctx context.Context, mode, realm, cfgDirectory, remotePort, 
 		defer func() { _ = quicSess.Connection().Close() }()
 		return acceptPortForwardLoopQUIC(ctx, ln, quicSess, remotePort)
 	}
+	daemon, err := DialDaemonStreams(ctx, realm, cfgDirectory)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = daemon.Close() }()
+	if daemon.P2P() {
+		return acceptPortForwardLoopP2P(ctx, ln, daemon, remotePort)
+	}
+	return acceptPortForwardLoopQUIC(ctx, ln, daemon, remotePort)
 }
 
 func acceptPortForwardLoopQUIC(ctx context.Context, ln net.Listener, quicSess common.StreamSession,
@@ -175,45 +150,22 @@ func completePortForwardHandshake(conn shellConn, sendKey, receiveKey []byte, re
 // RunPortReverse is the client entry point for `desk port reverse`. It
 // opens one RPC-associated duplex stream, asks the machine to listen on
 // remotePort, and for every external connection the machine reports, dials
-// localhost:localPort and relays. Same mode/fallback policy as
-// RunPortForward.
+// localhost:localPort and relays. mode is as RunPortForward's.
 func RunPortReverse(ctx context.Context, mode, realm, cfgDirectory, remotePort, localPort string) error {
-	switch mode {
-	case ModeDirect:
-		p2pSess, err := ConnectMachineRealmP2PSession(ctx, realm, cfgDirectory)
+	if mode == ModeRouted {
+		quicSess, err := connectivity.ConnectMachineRealmQUIC(ctx, realm, cfgDirectory)
 		if err != nil {
 			return err
 		}
-		defer func() { _ = p2pSess.Close() }()
-		return runPortReverseOnStream(ctx, p2pSess, remotePort, localPort)
-	case ModeRouted:
-		return runPortReverseQUIC(ctx, realm, cfgDirectory, remotePort, localPort)
-	default:
-		daemon, err := DialDaemonStreams(ctx, realm, cfgDirectory)
-		if err == nil {
-			defer func() { _ = daemon.Close() }()
-			return runPortReverseOnStream(ctx, daemon, remotePort, localPort)
-		}
-		if !errors.Is(err, ErrDaemonUnavailable) {
-			return err
-		}
-		p2pSess, err := ConnectMachineRealmP2PSession(ctx, realm, cfgDirectory)
-		if err == nil {
-			defer func() { _ = p2pSess.Close() }()
-			return runPortReverseOnStream(ctx, p2pSess, remotePort, localPort)
-		}
-		fmt.Fprintln(os.Stderr, "direct connection unavailable, falling back to routed")
-		return runPortReverseQUIC(ctx, realm, cfgDirectory, remotePort, localPort)
+		defer func() { _ = quicSess.Connection().Close() }()
+		return runPortReverseOnStream(ctx, quicSess, remotePort, localPort)
 	}
-}
-
-func runPortReverseQUIC(ctx context.Context, realm, cfgDirectory, remotePort, localPort string) error {
-	quicSess, err := connectivity.ConnectMachineRealmQUIC(ctx, realm, cfgDirectory)
+	daemon, err := DialDaemonStreams(ctx, realm, cfgDirectory)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = quicSess.Connection().Close() }()
-	return runPortReverseOnStream(ctx, quicSess, remotePort, localPort)
+	defer func() { _ = daemon.Close() }()
+	return runPortReverseOnStream(ctx, daemon, remotePort, localPort)
 }
 
 // runPortReverseOnStream runs the reverse-forward session on an RPC stream returned by sess.

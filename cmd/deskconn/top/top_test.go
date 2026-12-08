@@ -99,7 +99,7 @@ func (f *fakeRemote) Ping(string) error {
 	return f.err
 }
 
-func (f *fakeRemote) Logs(ctx context.Context, _, _, source string, out io.Writer) error {
+func (f *fakeRemote) Logs(ctx context.Context, _, source string, out io.Writer) error {
 	f.mu.Lock()
 	f.logSource = source
 	lines := f.logLines
@@ -121,7 +121,7 @@ func (f *fakeRemote) Logs(ctx context.Context, _, _, source string, out io.Write
 	}
 }
 
-func (f *fakeRemote) Forward(ctx context.Context, _, realm string, reverse bool, listen, to string) error {
+func (f *fakeRemote) Forward(ctx context.Context, realm string, reverse bool, listen, to string) error {
 	f.mu.Lock()
 	direction := "forward"
 	if reverse {

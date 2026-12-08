@@ -4,9 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net"
-	"os"
 	"sync"
 	"time"
 
@@ -25,45 +23,22 @@ func RunAgentForward(ctx context.Context, mode, realm, cfgDirectory, agentSock s
 		return err
 	}
 
-	switch mode {
-	case ModeDirect:
-		p2pSess, err := ConnectMachineRealmP2PSession(ctx, realm, cfgDirectory)
+	if mode == ModeRouted {
+		quicSess, err := connectivity.ConnectMachineRealmQUIC(ctx, realm, cfgDirectory)
 		if err != nil {
 			ready <- err
 			return err
 		}
-		defer func() { _ = p2pSess.Close() }()
-		return runAgentForwardOnStream(ctx, p2pSess, agentSock, ready)
-	case ModeRouted:
-		return runAgentForwardQUIC(ctx, realm, cfgDirectory, agentSock, ready)
-	default:
-		daemon, err := DialDaemonStreams(ctx, realm, cfgDirectory)
-		if err == nil {
-			defer func() { _ = daemon.Close() }()
-			return runAgentForwardOnStream(ctx, daemon, agentSock, ready)
-		}
-		if !errors.Is(err, ErrDaemonUnavailable) {
-			ready <- err
-			return err
-		}
-		p2pSess, err := ConnectMachineRealmP2PSession(ctx, realm, cfgDirectory)
-		if err == nil {
-			defer func() { _ = p2pSess.Close() }()
-			return runAgentForwardOnStream(ctx, p2pSess, agentSock, ready)
-		}
-		fmt.Fprintln(os.Stderr, "direct connection unavailable, falling back to routed")
-		return runAgentForwardQUIC(ctx, realm, cfgDirectory, agentSock, ready)
+		defer func() { _ = quicSess.Connection().Close() }()
+		return runAgentForwardOnStream(ctx, quicSess, agentSock, ready)
 	}
-}
-
-func runAgentForwardQUIC(ctx context.Context, realm, cfgDirectory, agentSock string, ready chan<- error) error {
-	quicSess, err := connectivity.ConnectMachineRealmQUIC(ctx, realm, cfgDirectory)
+	daemon, err := DialDaemonStreams(ctx, realm, cfgDirectory)
 	if err != nil {
 		ready <- err
 		return err
 	}
-	defer func() { _ = quicSess.Connection().Close() }()
-	return runAgentForwardOnStream(ctx, quicSess, agentSock, ready)
+	defer func() { _ = daemon.Close() }()
+	return runAgentForwardOnStream(ctx, daemon, agentSock, ready)
 }
 
 // runAgentForwardOnStream runs the agent-forward session on an RPC stream returned by sess.
