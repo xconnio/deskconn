@@ -66,7 +66,7 @@ func forwardPort(cfgDirectory, machine, mapping string) error {
 		return err
 	}
 
-	mode := deskconn.DefaultMode(cfgDirectory, realm, "")
+	mode := deskconn.DefaultMode(cfgDirectory, realm)
 	fmt.Printf("Forwarding 127.0.0.1:%s -> %s:%s\n", localPort, machine, remotePort)
 	return runUntilInterrupted("Stopping port forwarding...", func(ctx context.Context) error {
 		return deskconn.RunPortForward(ctx, mode, realm, cfgDirectory, remotePort, localPort)
@@ -83,7 +83,7 @@ func reversePort(cfgDirectory, machine, mapping string) error {
 		return err
 	}
 
-	mode := deskconn.DefaultMode(cfgDirectory, realm, "")
+	mode := deskconn.DefaultMode(cfgDirectory, realm)
 	fmt.Printf("Reverse forwarding %s:%s -> 127.0.0.1:%s\n", machine, remotePort, localPort)
 	return runUntilInterrupted("Stopping reverse port forwarding...", func(ctx context.Context) error {
 		return deskconn.RunPortReverse(ctx, mode, realm, cfgDirectory, remotePort, localPort)

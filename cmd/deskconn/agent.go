@@ -130,7 +130,7 @@ func connectAgentMachine(cfgDirectory, machine string) (*agentMachine, error) {
 		return nil, fmt.Errorf("unknown machine %q: %w", machine, err)
 	}
 
-	mode := deskconn.DefaultMode(cfgDirectory, realm, "")
+	mode := deskconn.DefaultMode(cfgDirectory, realm)
 	session, err := deskconn.ConnectMachineSession(context.Background(), cfgDirectory, realm, mode)
 	if err != nil {
 		if mode == "" {
@@ -324,7 +324,7 @@ func runAgentResumeRemote(cfgDirectory, machine, tool, sessionID string) error {
 	// path is relative to home, so the project matches whatever home is on the machine; the
 	// machine runs the agent as the user's own shell finds it (see userd's userCommand).
 	cmdName, args := agentResumeCommand(tool, sessionID)
-	return deskconn.RunExec(context.Background(), deskconn.DefaultMode(cfgDirectory, realm, ""), realm, cfgDirectory,
+	return deskconn.RunExec(context.Background(), deskconn.DefaultMode(cfgDirectory, realm), realm, cfgDirectory,
 		path, append([]string{cmdName}, args...))
 }
 

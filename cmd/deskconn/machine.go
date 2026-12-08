@@ -416,7 +416,7 @@ func showMachineInfo(cfgDirectory, machine string) error {
 	if err != nil {
 		return err
 	}
-	rawData, err := deskconn.FetchMachineInfo(cfgDirectory, realm, deskconn.DefaultMode(cfgDirectory, realm, ""))
+	rawData, err := deskconn.FetchMachineInfo(cfgDirectory, realm, deskconn.DefaultMode(cfgDirectory, realm))
 	if err != nil {
 		return err
 	}
@@ -464,7 +464,7 @@ func streamMachineLogs(cfgDirectory, machine, source string, follow bool, tail i
 		return err
 	}
 	return runUntilInterrupted("Stopping log stream...", func(ctx context.Context) error {
-		return deskconn.RunLogs(ctx, deskconn.DefaultMode(cfgDirectory, realm, ""), realm, cfgDirectory, source, follow,
+		return deskconn.RunLogs(ctx, deskconn.DefaultMode(cfgDirectory, realm), realm, cfgDirectory, source, follow,
 			tail, since, os.Stdout)
 	})
 }

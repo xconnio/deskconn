@@ -15,7 +15,7 @@ func mountFiles(cfgDirectory, target, mountpoint string, readOnly, debug bool) e
 		return err
 	}
 
-	mode := deskconn.DefaultMode(cfgDirectory, realm, "")
+	mode := deskconn.DefaultMode(cfgDirectory, realm)
 	connect := func(ctx context.Context) (*deskconn.MountConnection, error) {
 		session, err := deskconn.ConnectMachineSession(ctx, cfgDirectory, realm, mode)
 		if err != nil {

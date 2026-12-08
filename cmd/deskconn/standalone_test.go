@@ -3,8 +3,10 @@ package main
 import (
 	"net"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/alecthomas/kingpin/v2"
 	"github.com/stretchr/testify/require"
 
 	"github.com/xconnio/deskconn/internal/common"
@@ -194,13 +196,13 @@ func TestStandaloneDefaultModeFollowsDaemon(t *testing.T) {
 	dir := t.TempDir()
 	lab := common.StandaloneMachineRealm(testLab)
 
-	require.Equal(t, deskconn.ModeRouted, deskconn.DefaultMode(dir, lab, ""), "no daemon")
-	require.Equal(t, "", deskconn.DefaultMode(dir, testRealm, ""), "managed machines always use the daemon")
+	require.Equal(t, deskconn.ModeRouted, deskconn.DefaultMode(dir, lab), "no daemon")
+	require.Equal(t, "", deskconn.DefaultMode(dir, testRealm), "managed machines always use the daemon")
 
 	socket := filepath.Join(dir, "deskconn.sock")
 	listener, err := net.Listen("unix", socket)
 	require.NoError(t, err)
-	require.Equal(t, "", deskconn.DefaultMode(dir, lab, ""), "the daemon is running")
+	require.Equal(t, "", deskconn.DefaultMode(dir, lab), "the daemon is running")
 
 	// Left behind by a daemon that's gone: refused, so it's not mistaken for a running one.
 	if l, ok := listener.(*net.UnixListener); ok {
@@ -208,5 +210,39 @@ func TestStandaloneDefaultModeFollowsDaemon(t *testing.T) {
 	}
 	require.NoError(t, listener.Close())
 	require.FileExists(t, socket)
-	require.Equal(t, deskconn.ModeRouted, deskconn.DefaultMode(dir, lab, ""), "a stale socket")
+	require.Equal(t, deskconn.ModeRouted, deskconn.DefaultMode(dir, lab), "a stale socket")
+}
+
+// No command takes --mode: the connection is the daemon's to choose.
+func TestNoModeFlag(t *testing.T) {
+	for _, command := range []string{
+		"shell office",
+		"file ls office:/tmp",
+		"file mv office:/a office:/b",
+		"file cp ./a office:/b",
+		"file rm office:/a",
+		"file cat office:/a",
+		"file edit office:/a",
+		"file mount office:/a " + t.TempDir(),
+		"port forward office 8080:80",
+		"port reverse office 9000:3000",
+		"agent ls office",
+		"agent pull office",
+		"agent resume abc --remote office",
+		"machine info office",
+		"machine logs office",
+	} {
+		args := strings.Fields(command)
+		for _, mode := range []string{deskconn.ModeRouted, deskconn.ModeDirect} {
+			app := kingpin.New("desk", "")
+			dir := t.TempDir()
+			registerMachineCommands(app, dir)
+			registerFileCommands(app, dir)
+			registerShellCommands(app, dir)
+			registerPortCommands(app, dir)
+			registerAgentCommands(app, dir)
+			_, err := app.Parse(append(args, "--mode", mode))
+			require.ErrorContains(t, err, "unknown long flag '--mode'", command)
+		}
+	}
 }

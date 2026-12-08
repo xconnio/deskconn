@@ -136,7 +136,7 @@ func listFiles(cfgDirectory, target string) error {
 	if path != "" {
 		args = append(args, path)
 	}
-	return deskconn.RunExec(context.Background(), deskconn.DefaultMode(cfgDirectory, realm, ""), realm, cfgDirectory,
+	return deskconn.RunExec(context.Background(), deskconn.DefaultMode(cfgDirectory, realm), realm, cfgDirectory,
 		"", args)
 }
 
@@ -151,7 +151,7 @@ func moveFile(cfgDirectory, src, dst string) error {
 		return err
 	}
 	payload, _ := json.Marshal(map[string]string{"old_path": srcPath, "new_path": dstPath})
-	return deskconn.FileOp(context.Background(), realm, cfgDirectory, common.ProcedureFileRename, payload, "")
+	return deskconn.FileOp(context.Background(), realm, cfgDirectory, common.ProcedureFileRename, payload)
 }
 
 // transferProgressOut is where a transfer prints its progress: stderr, if show is set and
@@ -178,7 +178,7 @@ func copyFiles(cfgDirectory, src, dst string, recursive bool, streams int, progr
 			return err
 		}
 		payload, _ := json.Marshal(map[string]string{"src": srcPath, "dst": dstPath})
-		return deskconn.FileOp(context.Background(), realm, cfgDirectory, common.ProcedureFileCopy, payload, "")
+		return deskconn.FileOp(context.Background(), realm, cfgDirectory, common.ProcedureFileCopy, payload)
 
 	case !srcRemote && dstRemote:
 		dstMachine, dstPath := deskconn.ParseMachinePath(dst)
@@ -195,7 +195,7 @@ func copyFiles(cfgDirectory, src, dst string, recursive bool, streams int, progr
 				return deskconn.UploadViaDaemon(cfgDirectory, realm, src, dstPath, "", streams, progress)
 			}
 		}
-		return deskconn.TransferFiles(cfgDirectory, realm, "", func(session common.StreamSession) error {
+		return deskconn.TransferFiles(cfgDirectory, realm, func(session common.StreamSession) error {
 			return deskconn.UploadFiles(session, src, dstPath, recursive, streams, progress)
 		})
 
@@ -205,7 +205,7 @@ func copyFiles(cfgDirectory, src, dst string, recursive bool, streams int, progr
 		if err != nil {
 			return err
 		}
-		return deskconn.TransferFiles(cfgDirectory, realm, "", func(session common.StreamSession) error {
+		return deskconn.TransferFiles(cfgDirectory, realm, func(session common.StreamSession) error {
 			return deskconn.DownloadFiles(session, srcPath, dst, recursive, streams, progress)
 		})
 
@@ -221,7 +221,7 @@ func removeFile(cfgDirectory, target string) error {
 		return err
 	}
 	payload, _ := json.Marshal(map[string]string{jsonFieldPath: path})
-	return deskconn.FileOp(context.Background(), realm, cfgDirectory, common.ProcedureFileDelete, payload, "")
+	return deskconn.FileOp(context.Background(), realm, cfgDirectory, common.ProcedureFileDelete, payload)
 }
 
 func catFile(cfgDirectory, target string) error {
@@ -234,7 +234,7 @@ func catFile(cfgDirectory, target string) error {
 		return err
 	}
 	session, err := deskconn.ConnectMachineSession(context.Background(), cfgDirectory, realm,
-		deskconn.DefaultMode(cfgDirectory, realm, ""))
+		deskconn.DefaultMode(cfgDirectory, realm))
 	if err != nil {
 		return err
 	}
@@ -260,7 +260,7 @@ func editFile(cfgDirectory, target string) error {
 		return err
 	}
 
-	original, err := deskconn.ReadRemoteFile(cfgDirectory, realm, path, "")
+	original, err := deskconn.ReadRemoteFile(cfgDirectory, realm, path)
 	if err != nil {
 		return err
 	}
@@ -305,7 +305,7 @@ func editFile(cfgDirectory, target string) error {
 
 	patch := deskconn.BuildEditPatch(original, edited)
 	payload, _ := json.Marshal(map[string]string{jsonFieldPath: path, "patch": patch})
-	err = deskconn.FileOp(context.Background(), realm, cfgDirectory, common.ProcedureFileEdit, payload, "")
+	err = deskconn.FileOp(context.Background(), realm, cfgDirectory, common.ProcedureFileEdit, payload)
 	if err != nil {
 		return err
 	}

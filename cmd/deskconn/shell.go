@@ -77,7 +77,7 @@ func runShell(cfgDirectory, machine string, command []string, forwardAgent bool,
 	if !flags.any() && deskconn.ThisMachine(cfgDirectory, realm) {
 		return runHere(command)
 	}
-	mode := deskconn.DefaultMode(cfgDirectory, realm, "")
+	mode := deskconn.DefaultMode(cfgDirectory, realm)
 	switch {
 	case *flags.list:
 		return listSessions(mode, realm, cfgDirectory, machine)
