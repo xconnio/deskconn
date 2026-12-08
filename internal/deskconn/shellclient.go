@@ -20,7 +20,7 @@ import (
 	"github.com/xconnio/deskconn/internal/connectivity"
 )
 
-// ModeRouted/ModeDirect are the "routed"/"direct" --mode flag values every raw-stream
+// ModeRouted and ModeDirect are the connection policies every raw-stream
 // client entry point switches on.
 const (
 	ModeRouted = "routed"

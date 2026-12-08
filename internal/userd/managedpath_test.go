@@ -131,8 +131,8 @@ func TestMachineSessionFollowsTheDirectPath(t *testing.T) {
 	require.Equal(t, pathRouted, next.Call(procedureTestPath).SendContext(ctx).ArgStringOr(0, ""))
 }
 
-// --mode routed, and the signaling of --mode direct and VPN, stay on the cloud connection
-// even to a machine reachable directly.
+// Explicit routed connections and WebRTC signaling stay on the cloud connection
+// even when the machine is reachable directly.
 func TestRoutedConnectionStaysRouted(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()

@@ -34,8 +34,8 @@ desk shell office --terminate ID               # end one and its processes
   a warning, on a machine without persistent sessions (an older DeskConn).
 - **On the machine itself**, `desk shell MACHINE` and `desk shell MACHINE COMMAND` run right there, as if
   typed there, without connecting to it: the CLI turns into your shell (`$SHELL`; PowerShell on
-  Windows) or the command, in the current directory, with no session to resume. `--list`, `--resume`,
-  `--terminate` and an explicit `--mode` still go through the connection, to its persistent sessions.
+  Windows) or the command, in the current directory, with no session to resume. `--list`, `--resume`
+  and `--terminate` still go through the connection to manage its persistent sessions.
 - **The daemon serves its own machine itself.** A stream through the daemon to this machine, such as a
   DeskConn Desktop terminal tab or `desk shell MACHINE --resume`, is opened in the daemon's process, as
   the user signed in here, not over a connection out to the cloud and back. Its sessions don't depend on
@@ -232,10 +232,9 @@ in `desk shell MACHINE`:
 4. Run `htop` or `vim`, detach, resume: it's as it was, and quitting it returns to the shell's screen.
 5. From a second terminal, `--resume` fails with `add --takeover`; `--resume ID --takeover`
    attaches, and the first terminal says it was taken over.
-6. Repeat 1 with `--mode routed` and `--mode direct`.
-7. `exit 3` ends `desk shell` with status 3; `--terminate ID` ends a detached session; `--list` then
+6. `exit 3` ends `desk shell` with status 3; `--terminate ID` ends a detached session; `--list` then
    shows neither.
-8. Reboot the machine with a session detached: `--list` is empty, and `--resume ID` fails with
+7. Reboot the machine with a session detached: `--list` is empty, and `--resume ID` fails with
    "no session".
 
 ## Platform status

@@ -20,9 +20,6 @@ import (
 var version = "v0.1.0-beta"
 
 const (
-	ModeRouted = deskconn.ModeRouted
-	ModeDirect = deskconn.ModeDirect
-
 	jsonFieldPath = "path"
 
 	// goosWindows is runtime.GOOS's value on Windows.
@@ -166,11 +163,4 @@ func runUntilInterrupted(stopMessage string, run func(ctx context.Context) error
 // machineArg defines cmd's machine argument: a managed or standalone machine.
 func machineArg(cmd *kingpin.CmdClause, help, cfgDirectory string) *string {
 	return cmd.Arg("machine", help).Required().HintAction(machineCompletions(cfgDirectory)).String()
-}
-
-// modeFlag defines cmd's --mode flag. Left out, a machine is reached through the local
-// daemon's persistent connection, or a standalone one routed while the daemon isn't running
-// (see defaultMode).
-func modeFlag(cmd *kingpin.CmdClause, help string) *string {
-	return cmd.Flag("mode", help).Enum(ModeRouted, ModeDirect)
 }

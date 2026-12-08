@@ -37,7 +37,7 @@ func Share(ctx context.Context, cfgDirectory, machine, path, secret string, opti
 		return nil, err
 	}
 	defer func() { _ = cloud.Leave() }()
-	session, err := ConnectMachineSession(ctx, cfgDirectory, realm, DefaultMode(cfgDirectory, realm, ""))
+	session, err := ConnectMachineSession(ctx, cfgDirectory, realm, DefaultMode(cfgDirectory, realm))
 	if err != nil {
 		return nil, err
 	}

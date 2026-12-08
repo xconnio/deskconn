@@ -63,18 +63,15 @@ type machineCommands struct {
 	disconnectAll     *bool
 
 	infoMachine *string
-	infoMode    *string
 
 	logsMachine *string
 	logsSource  *string
 	logsFollow  *bool
 	logsTail    *int64
 	logsSince   *string
-	logsMode    *string
 }
 
 func registerMachineCommands(app *kingpin.Application, cfgDirectory string) *machineCommands {
-	const modeHelp = "Connection mode: 'routed' goes via the router over QUIC, 'direct' connects over WebRTC"
 	cmds := &machineCommands{}
 
 	machineCmd := app.Command("machine", "Manage machines and connections")
@@ -125,7 +122,6 @@ func registerMachineCommands(app *kingpin.Application, cfgDirectory string) *mac
 
 	cmds.info = machineCmd.Command("info", "Show machine resource usage")
 	cmds.infoMachine = machineArg(cmds.info, "ID, name or alias of machine", cfgDirectory)
-	cmds.infoMode = modeFlag(cmds.info, modeHelp)
 
 	cmds.logs = machineCmd.Command("logs", "Stream logs from a machine")
 	cmds.logsMachine = machineArg(cmds.logs, "ID, name or alias of machine", cfgDirectory)
@@ -135,7 +131,6 @@ func registerMachineCommands(app *kingpin.Application, cfgDirectory string) *mac
 	cmds.logsTail = cmds.logs.Flag("tail", "Number of lines to show from the end (-1 = default)").Short('n').
 		Default("-1").Int64()
 	cmds.logsSince = cmds.logs.Flag("since", "Show entries since duration ago (e.g. 1h, 30m)").String()
-	cmds.logsMode = modeFlag(cmds.logs, modeHelp)
 
 	cmds.users = registerMachineUserCommands(machineCmd, cfgDirectory)
 	cmds.invitations = registerMachineInvitationCommands(machineCmd)
@@ -176,10 +171,10 @@ func dispatchMachineCommand(parsedCmd string, cmds *machineCommands, cfgDirector
 	case cmds.disconnect.FullCommand():
 		exitOnErr(disconnectMachine(cfgDirectory, *cmds.disconnectMachine, *cmds.disconnectAll))
 	case cmds.info.FullCommand():
-		exitOnErr(showMachineInfo(cfgDirectory, *cmds.infoMachine, *cmds.infoMode))
+		exitOnErr(showMachineInfo(cfgDirectory, *cmds.infoMachine))
 	case cmds.logs.FullCommand():
 		exitOnErr(streamMachineLogs(cfgDirectory, *cmds.logsMachine, *cmds.logsSource, *cmds.logsFollow,
-			*cmds.logsTail, *cmds.logsSince, *cmds.logsMode))
+			*cmds.logsTail, *cmds.logsSince))
 	default:
 		return dispatchMachineUserCommand(parsedCmd, cmds.users, cfgDirectory) ||
 			dispatchMachineInvitationCommand(parsedCmd, cmds.invitations, cfgDirectory)
@@ -416,12 +411,12 @@ func disconnectMachine(cfgDirectory, machine string, all bool) error {
 	return nil
 }
 
-func showMachineInfo(cfgDirectory, machine, mode string) error {
+func showMachineInfo(cfgDirectory, machine string) error {
 	realm, err := deskconn.MachineRealm(machine, cfgDirectory)
 	if err != nil {
 		return err
 	}
-	rawData, err := deskconn.FetchMachineInfo(cfgDirectory, realm, deskconn.DefaultMode(cfgDirectory, realm, mode))
+	rawData, err := deskconn.FetchMachineInfo(cfgDirectory, realm, deskconn.DefaultMode(cfgDirectory, realm))
 	if err != nil {
 		return err
 	}
@@ -463,13 +458,13 @@ func printMachineInfo(info common.MachineInfo) {
 	}
 }
 
-func streamMachineLogs(cfgDirectory, machine, source string, follow bool, tail int64, since, mode string) error {
+func streamMachineLogs(cfgDirectory, machine, source string, follow bool, tail int64, since string) error {
 	realm, err := deskconn.MachineRealm(machine, cfgDirectory)
 	if err != nil {
 		return err
 	}
 	return runUntilInterrupted("Stopping log stream...", func(ctx context.Context) error {
-		return deskconn.RunLogs(ctx, deskconn.DefaultMode(cfgDirectory, realm, mode), realm, cfgDirectory, source, follow,
+		return deskconn.RunLogs(ctx, deskconn.DefaultMode(cfgDirectory, realm), realm, cfgDirectory, source, follow,
 			tail, since, os.Stdout)
 	})
 }

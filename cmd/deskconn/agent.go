@@ -28,35 +28,28 @@ type agentCommands struct {
 	resume *kingpin.CmdClause
 
 	lsMachine *string
-	lsMode    *string
 
 	pullMachine   *string
-	pullMode      *string
 	pullSessionID *string
 
 	resumeSessionID *string
 	resumePrintOnly *bool
 	resumeRemote    *string
 	resumeAgent     *string
-	resumeMode      *string
 }
 
 func registerAgentCommands(app *kingpin.Application, cfgDirectory string) *agentCommands {
-	const modeHelp = "Connection mode: 'routed' goes via the router over QUIC, 'direct' connects over WebRTC, " +
-		"default uses the daemon's persistent session"
 	agentCmd := app.Command("agent", "List, pull, and resume Claude Code and Codex sessions")
 
 	lsCmd := agentCmd.Command("ls", "List agent sessions for this project, on this machine or another one")
 	// Unlike machineArg, machine is optional here: omitting it lists this machine's own sessions.
 	lsMachine := lsCmd.Arg("machine", "Machine to list sessions on (default: this machine)").
 		HintAction(machineCompletions(cfgDirectory)).String()
-	lsMode := modeFlag(lsCmd, modeHelp)
 
 	pullCmd := agentCmd.Command("pull", "Pull agent sessions from another machine onto this one")
 	pullMachine := machineArg(pullCmd, "Machine to pull sessions from", cfgDirectory)
 	pullSessionID := pullCmd.Arg("session-id",
 		"Only pull the session matching this id (or a unique prefix of one); default pulls all").String()
-	pullMode := modeFlag(pullCmd, modeHelp)
 
 	resumeCmd := agentCmd.Command("resume", "Resume an agent session by id (see `agent ls`)")
 	resumeSessionID := resumeCmd.Arg("session-id", "Session id (or a unique prefix of one) to resume").Required().String()
@@ -68,35 +61,31 @@ func registerAgentCommands(app *kingpin.Application, cfgDirectory string) *agent
 	resumeAgent := resumeCmd.Flag("agent",
 		"The session's agent when --remote is set (see `agent ls <machine>`)").
 		Default(common.ClaudeTool).Enum(common.AgentTools()...)
-	resumeMode := modeFlag(resumeCmd, modeHelp+" (with --remote)")
 
 	return &agentCommands{
 		ls:              lsCmd,
 		pull:            pullCmd,
 		resume:          resumeCmd,
 		lsMachine:       lsMachine,
-		lsMode:          lsMode,
 		pullMachine:     pullMachine,
-		pullMode:        pullMode,
 		pullSessionID:   pullSessionID,
 		resumeSessionID: resumeSessionID,
 		resumePrintOnly: resumePrintOnly,
 		resumeRemote:    resumeRemote,
 		resumeAgent:     resumeAgent,
-		resumeMode:      resumeMode,
 	}
 }
 
 func dispatchAgentCommand(parsedCmd string, cmds *agentCommands, cfgDirectory string) bool {
 	switch parsedCmd {
 	case cmds.ls.FullCommand():
-		exitOnErr(runAgentLs(cfgDirectory, *cmds.lsMachine, *cmds.lsMode))
+		exitOnErr(runAgentLs(cfgDirectory, *cmds.lsMachine))
 	case cmds.pull.FullCommand():
-		exitOnErr(runAgentPull(cfgDirectory, *cmds.pullMachine, *cmds.pullMode, *cmds.pullSessionID))
+		exitOnErr(runAgentPull(cfgDirectory, *cmds.pullMachine, *cmds.pullSessionID))
 	case cmds.resume.FullCommand():
 		if *cmds.resumeRemote != "" {
 			exitOnErr(runAgentResumeRemote(cfgDirectory, *cmds.resumeRemote, *cmds.resumeAgent,
-				*cmds.resumeSessionID, *cmds.resumeMode))
+				*cmds.resumeSessionID))
 		} else {
 			exitOnErr(runAgentResume(*cmds.resumeSessionID, *cmds.resumePrintOnly))
 		}
@@ -134,18 +123,17 @@ type agentMachine struct {
 	close func()
 }
 
-// connectAgentMachine connects to machine with mode: 'routed' or 'direct' itself, otherwise
-// through the daemon's persistent session.
-func connectAgentMachine(cfgDirectory, machine, mode string) (*agentMachine, error) {
+// connectAgentMachine connects to the machine using the default connection policy.
+func connectAgentMachine(cfgDirectory, machine string) (*agentMachine, error) {
 	realm, err := deskconn.MachineRealm(machine, cfgDirectory)
 	if err != nil {
 		return nil, fmt.Errorf("unknown machine %q: %w", machine, err)
 	}
 
-	mode = deskconn.DefaultMode(cfgDirectory, realm, mode)
+	mode := deskconn.DefaultMode(cfgDirectory, realm)
 	session, err := deskconn.ConnectMachineSession(context.Background(), cfgDirectory, realm, mode)
 	if err != nil {
-		if mode != ModeRouted && mode != ModeDirect {
+		if mode == "" {
 			return nil, fmt.Errorf("could not reach local daemon: %w", err)
 		}
 		return nil, err
@@ -178,7 +166,7 @@ func agentMissing(err error) bool {
 	return err != nil && strings.Contains(err.Error(), common.ErrNoSuchProcedure)
 }
 
-func runAgentLs(cfgDirectory, machine, mode string) error {
+func runAgentLs(cfgDirectory, machine string) error {
 	path, err := agentProjectPath()
 	if err != nil {
 		return err
@@ -200,7 +188,7 @@ func runAgentLs(cfgDirectory, machine, mode string) error {
 		}
 	} else {
 		where = machine
-		m, err := connectAgentMachine(cfgDirectory, machine, mode)
+		m, err := connectAgentMachine(cfgDirectory, machine)
 		if err != nil {
 			return err
 		}
@@ -230,13 +218,13 @@ func runAgentLs(cfgDirectory, machine, mode string) error {
 	return table.Render()
 }
 
-func runAgentPull(cfgDirectory, machine, mode, sessionID string) error {
+func runAgentPull(cfgDirectory, machine, sessionID string) error {
 	path, err := agentProjectPath()
 	if err != nil {
 		return err
 	}
 
-	m, err := connectAgentMachine(cfgDirectory, machine, mode)
+	m, err := connectAgentMachine(cfgDirectory, machine)
 	if err != nil {
 		return err
 	}
@@ -323,7 +311,7 @@ func agentResumeCommand(tool, sessionID string) (string, []string) {
 	return tool, args
 }
 
-func runAgentResumeRemote(cfgDirectory, machine, tool, sessionID, mode string) error {
+func runAgentResumeRemote(cfgDirectory, machine, tool, sessionID string) error {
 	path, err := agentProjectPath()
 	if err != nil {
 		return err
@@ -336,7 +324,7 @@ func runAgentResumeRemote(cfgDirectory, machine, tool, sessionID, mode string) e
 	// path is relative to home, so the project matches whatever home is on the machine; the
 	// machine runs the agent as the user's own shell finds it (see userd's userCommand).
 	cmdName, args := agentResumeCommand(tool, sessionID)
-	return deskconn.RunExec(context.Background(), deskconn.DefaultMode(cfgDirectory, realm, mode), realm, cfgDirectory,
+	return deskconn.RunExec(context.Background(), deskconn.DefaultMode(cfgDirectory, realm), realm, cfgDirectory,
 		path, append([]string{cmdName}, args...))
 }
 

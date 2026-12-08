@@ -138,14 +138,14 @@ func ThroughDaemon(cfgDirectory, realm string) bool {
 	return !common.IsStandaloneMachineRealm(realm) || DaemonRunning(cfgDirectory)
 }
 
-// DefaultMode is the --mode to reach realm's machine with: mode if given, otherwise "" (the
-// local daemon's persistent connection), or routed (a connection of its own) for a standalone
-// machine while the daemon isn't running (see ThroughDaemon).
-func DefaultMode(cfgDirectory, realm, mode string) string {
-	if mode == "" && !ThroughDaemon(cfgDirectory, realm) {
+// DefaultMode is how to reach realm's machine: "" (the local daemon's persistent connection),
+// or routed (a connection of its own) for a standalone machine while the daemon isn't running
+// (see ThroughDaemon).
+func DefaultMode(cfgDirectory, realm string) string {
+	if !ThroughDaemon(cfgDirectory, realm) {
 		return ModeRouted
 	}
-	return mode
+	return ""
 }
 
 // DaemonRunning reports whether the current user's local daemon is listening on its socket:

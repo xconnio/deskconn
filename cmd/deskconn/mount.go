@@ -8,14 +8,14 @@ import (
 	"github.com/xconnio/deskconn/internal/deskconn"
 )
 
-func mountFiles(cfgDirectory, target, mountpoint, mode string, readOnly, debug bool) error {
+func mountFiles(cfgDirectory, target, mountpoint string, readOnly, debug bool) error {
 	machine, remotePath := deskconn.ParseMachinePath(target)
 	realm, err := deskconn.MachineRealm(machine, cfgDirectory)
 	if err != nil {
 		return err
 	}
 
-	mode = deskconn.DefaultMode(cfgDirectory, realm, mode)
+	mode := deskconn.DefaultMode(cfgDirectory, realm)
 	connect := func(ctx context.Context) (*deskconn.MountConnection, error) {
 		session, err := deskconn.ConnectMachineSession(ctx, cfgDirectory, realm, mode)
 		if err != nil {

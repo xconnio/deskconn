@@ -296,11 +296,10 @@ func sendWithProgress(ctx context.Context, call *xconn.CallRequest, progress io.
 	}
 }
 
-// TransferFiles runs transfer over mode's connection to realm. Without a mode it goes through
-// the local daemon, or when the daemon isn't running, over p2p, falling back to quic.
-func TransferFiles(cfgDirectory, realm, mode string, transfer func(common.StreamSession) error) error {
+// TransferFiles runs transfer on a connection to realm: through the local daemon, or when the
+// daemon isn't running, over p2p, falling back to quic (only quic for a standalone machine).
+func TransferFiles(cfgDirectory, realm string, transfer func(common.StreamSession) error) error {
 	ctx := context.Background()
-	mode = DefaultMode(cfgDirectory, realm, mode)
 	viaQUIC := func() error {
 		quicSess, err := connectivity.ConnectMachineRealmQUIC(ctx, realm, cfgDirectory)
 		if err != nil {
@@ -310,16 +309,8 @@ func TransferFiles(cfgDirectory, realm, mode string, transfer func(common.Stream
 		return transfer(quicSess)
 	}
 
-	switch mode {
-	case ModeRouted:
+	if DefaultMode(cfgDirectory, realm) == ModeRouted {
 		return viaQUIC()
-	case ModeDirect:
-		p2pSess, err := ConnectMachineRealmP2PSession(ctx, realm, cfgDirectory)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = p2pSess.Close() }()
-		return transfer(p2pSess)
 	}
 
 	daemon, err := DialDaemonStreams(ctx, realm, cfgDirectory)

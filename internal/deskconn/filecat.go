@@ -112,10 +112,10 @@ func streamCat(session *xconn.Session, procedure string, out io.Writer, args []a
 	}
 }
 
-// ReadRemoteFile reads path on realm's machine, connecting for mode as DefaultMode resolves it.
-func ReadRemoteFile(cfgDirectory, realm, path, mode string) ([]byte, error) {
+// ReadRemoteFile reads path on realm's machine, connecting as DefaultMode says.
+func ReadRemoteFile(cfgDirectory, realm, path string) ([]byte, error) {
 	session, err := ConnectMachineSession(context.Background(), cfgDirectory, realm,
-		DefaultMode(cfgDirectory, realm, mode))
+		DefaultMode(cfgDirectory, realm))
 	if err != nil {
 		return nil, err
 	}
@@ -126,11 +126,11 @@ func ReadRemoteFile(cfgDirectory, realm, path, mode string) ([]byte, error) {
 	return ReadFile(session.Session, path)
 }
 
-// FileOp calls the file procedure with payload on realm's machine, connecting for mode as
-// DefaultMode resolves it; through the daemon, with its proxy.
-func FileOp(ctx context.Context, realm, cfgDirectory, procedure string, payload []byte, mode string) error {
+// FileOp calls the file procedure with payload on realm's machine, connecting as DefaultMode
+// says; through the daemon, with its proxy.
+func FileOp(ctx context.Context, realm, cfgDirectory, procedure string, payload []byte) error {
 	session, err := ConnectMachineSession(ctx, cfgDirectory, realm,
-		DefaultMode(cfgDirectory, realm, mode))
+		DefaultMode(cfgDirectory, realm))
 	if err != nil {
 		return err
 	}

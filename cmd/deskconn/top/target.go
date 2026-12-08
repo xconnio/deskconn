@@ -32,7 +32,7 @@ func standaloneTarget(machine common.StandaloneMachine) topTarget {
 	return topTarget{name: machine.Name, realm: common.StandaloneMachineRealm(machine.Name), standalone: machine.Name}
 }
 
-// streamMode is the --mode a shell, logs or port forward uses: the daemon's
+// streamMode selects the connection policy for shells, logs, and port forwards: the daemon's
 // connection to it when the daemon is running (direct once XConn has negotiated a direct path
 // in the background), otherwise a connection of its own through the router (which, unlike trying
 // a direct one first, doesn't print on the way).
