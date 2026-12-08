@@ -36,26 +36,14 @@ type AgentSessionListArgs struct {
 	Limit  int    `json:"limit,omitempty"`
 }
 
-type AgentSessionPullArgs struct {
-	Path      string `json:"path"`
-	Tool      string `json:"tool,omitempty"`
-	SessionID string `json:"session_id,omitempty"`
-}
-
-// AgentSessionBundle is one tool's bundled session files, as exchanged over the wire.
-type AgentSessionBundle struct {
-	Tool    string `json:"tool"`
-	Tarball []byte `json:"tarball"`
-}
-
-// AgentTools are the agents whose sessions deskconn lists, pulls and resumes.
+// AgentTools are the agents whose sessions deskconn lists and resumes.
 func AgentTools() []string { return []string{ClaudeTool, CodexTool} }
 
 // AgentProcedures returns the procedures serving tool's sessions: each agent is its own app,
 // so a machine only has those of the agents installed on it.
-func AgentProcedures(tool string) (list, pull, projects string) {
+func AgentProcedures(tool string) (list, projects string) {
 	if tool == CodexTool {
-		return ProcedureCodexSessionList, ProcedureCodexSessionPull, ProcedureCodexProjectList
+		return ProcedureCodexSessionList, ProcedureCodexProjectList
 	}
-	return ProcedureClaudeSessionList, ProcedureClaudeSessionPull, ProcedureClaudeProjectList
+	return ProcedureClaudeSessionList, ProcedureClaudeProjectList
 }

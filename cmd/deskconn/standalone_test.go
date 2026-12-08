@@ -227,8 +227,7 @@ func TestNoModeFlag(t *testing.T) {
 		"port forward office 8080:80",
 		"port reverse office 9000:3000",
 		"agent ls office",
-		"agent pull office",
-		"agent resume abc --remote office",
+		"agent resume abc --machine office",
 		"machine info office",
 		"machine logs office",
 	} {

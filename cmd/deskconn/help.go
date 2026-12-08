@@ -191,7 +191,8 @@ func groupHelpExamples(group string) []string {
 		return []string{"desk vpn connect office", "desk vpn connect office --route 203.0.113.10 --route example.com",
 			"desk vpn disconnect", "desk vpn serve", "desk vpn stop"}
 	case "agent":
-		return []string{"desk agent ls", "desk agent pull office", "desk agent resume <session-id>"}
+		return []string{"desk agent ls", "desk agent ls office", "desk agent resume <session-id>",
+			"desk agent resume <session-id> --machine office"}
 	case "self":
 		return []string{"desk self version", "desk self update"}
 	case "standalone":

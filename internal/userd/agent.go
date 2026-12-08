@@ -16,14 +16,12 @@ import (
 // ponytail: installing or removing an agent takes a userd restart to show.
 var agentInstalled = userHasCommand //nolint:gochecknoglobals // tests replace it
 
-// agentApps are the apps of the agents installed on this machine: each lists and pulls its
+// agentApps are the apps of the agents installed on this machine: each lists its
 // sessions for the web app and `desk agent`, and resumes them in a terminal.
 func (d *Deskconn) agentApps() []*app {
-	agents := []struct{ tool, name, list, pull, projects string }{
-		{common.ClaudeTool, "Claude", common.ProcedureClaudeSessionList, common.ProcedureClaudeSessionPull,
-			common.ProcedureClaudeProjectList},
-		{common.CodexTool, "Codex", common.ProcedureCodexSessionList, common.ProcedureCodexSessionPull,
-			common.ProcedureCodexProjectList},
+	agents := []struct{ tool, name, list, projects string }{
+		{common.ClaudeTool, "Claude", common.ProcedureClaudeSessionList, common.ProcedureClaudeProjectList},
+		{common.CodexTool, "Codex", common.ProcedureCodexSessionList, common.ProcedureCodexProjectList},
 	}
 	var apps []*app
 	for _, a := range agents {
@@ -33,7 +31,6 @@ func (d *Deskconn) agentApps() []*app {
 		apps = append(apps, &app{ID: a.tool, Name: a.name, Requires: []string{terminalAppID},
 			Procedures: map[string]xconn.InvocationHandler{
 				a.list:     d.handleAgentSessionList(a.tool),
-				a.pull:     d.handleAgentSessionPull(a.tool),
 				a.projects: d.handleAgentProjectList(a.tool),
 			}})
 	}
@@ -71,63 +68,6 @@ func (d *Deskconn) agentSessionList(tool string, inv *xconn.Invocation) *xconn.R
 		sessions = sessions[:min(args.Limit, len(sessions))]
 	}
 	return encryptResult(enc, agent.SummarizeAgentSessions(sessions))
-}
-
-func (d *Deskconn) handleAgentSessionPull(tool string) xconn.InvocationHandler {
-	return func(_ context.Context, inv *xconn.Invocation) *xconn.Result {
-		return d.agentSessionPull(tool, inv)
-	}
-}
-
-func (d *Deskconn) agentSessionPull(tool string, inv *xconn.Invocation) *xconn.Result {
-	enc, errResult := d.callerKeys(inv)
-	if errResult != nil {
-		return errResult
-	}
-
-	var args common.AgentSessionPullArgs
-	if errResult = decryptArgs(enc, inv, &args); errResult != nil {
-		return errResult
-	}
-
-	sessions, err := agentLocalSessions(tool, args.Path)
-	if err != nil {
-		return xconn.NewResultError(common.ErrOperationFailed, err.Error())
-	}
-
-	if args.SessionID != "" {
-		matches := agent.SessionsWithIDPrefix(sessions, args.SessionID)
-		switch {
-		case len(matches) == 0:
-			return xconn.NewResultError(common.ErrOperationFailed, fmt.Sprintf("no session matching %q", args.SessionID))
-		case len(matches) > 1:
-			return xconn.NewResultError(common.ErrOperationFailed,
-				fmt.Sprintf("%q matches more than one session; use a longer prefix", args.SessionID))
-		}
-		sessions = matches
-	}
-
-	byTool := make(map[string][]agent.AgentSessionFile)
-	for _, s := range sessions {
-		if args.Tool != "" && s.Tool != args.Tool {
-			continue
-		}
-		byTool[s.Tool] = append(byTool[s.Tool], s)
-	}
-	if len(byTool) == 0 {
-		return xconn.NewResultError(common.ErrOperationFailed, "no local sessions found on this machine for this project")
-	}
-
-	var bundles []common.AgentSessionBundle
-	for tool, files := range byTool {
-		tarball, err := BuildAgentTarball(files)
-		if err != nil {
-			return xconn.NewResultError(common.ErrOperationFailed, err.Error())
-		}
-		bundles = append(bundles, common.AgentSessionBundle{Tool: tool, Tarball: tarball})
-	}
-
-	return encryptResult(enc, bundles)
 }
 
 func (d *Deskconn) handleAgentProjectList(tool string) xconn.InvocationHandler {

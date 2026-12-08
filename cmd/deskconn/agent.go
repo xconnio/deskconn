@@ -24,55 +24,33 @@ import (
 
 type agentCommands struct {
 	ls     *kingpin.CmdClause
-	pull   *kingpin.CmdClause
 	resume *kingpin.CmdClause
 
 	lsMachine *string
 
-	pullMachine   *string
-	pullSessionID *string
-
 	resumeSessionID *string
-	resumePrintOnly *bool
-	resumeRemote    *string
-	resumeAgent     *string
+	resumeMachine   *string
 }
 
 func registerAgentCommands(app *kingpin.Application, cfgDirectory string) *agentCommands {
-	agentCmd := app.Command("agent", "List, pull, and resume Claude Code and Codex sessions")
+	agentCmd := app.Command("agent", "List and resume Claude Code and Codex sessions")
 
 	lsCmd := agentCmd.Command("ls", "List agent sessions for this project, on this machine or another one")
 	// Unlike machineArg, machine is optional here: omitting it lists this machine's own sessions.
 	lsMachine := lsCmd.Arg("machine", "Machine to list sessions on (default: this machine)").
 		HintAction(machineCompletions(cfgDirectory)).String()
 
-	pullCmd := agentCmd.Command("pull", "Pull agent sessions from another machine onto this one")
-	pullMachine := machineArg(pullCmd, "Machine to pull sessions from", cfgDirectory)
-	pullSessionID := pullCmd.Arg("session-id",
-		"Only pull the session matching this id (or a unique prefix of one); default pulls all").String()
-
-	resumeCmd := agentCmd.Command("resume", "Resume an agent session by id (see `agent ls`)")
+	resumeCmd := agentCmd.Command("resume", "Resume an agent session by id on the machine where it lives (see `agent ls`)")
 	resumeSessionID := resumeCmd.Arg("session-id", "Session id (or a unique prefix of one) to resume").Required().String()
-	resumePrintOnly := resumeCmd.Flag("print-only",
-		"Only print the resume command; don't launch").Bool()
-	resumeRemote := resumeCmd.Flag("remote",
-		"Run the agent directly on this machine instead of resuming a locally pulled session").
+	resumeMachine := resumeCmd.Flag("machine", "Machine the session is on (default: this machine)").
 		HintAction(machineCompletions(cfgDirectory)).String()
-	resumeAgent := resumeCmd.Flag("agent",
-		"The session's agent when --remote is set (see `agent ls <machine>`)").
-		Default(common.ClaudeTool).Enum(common.AgentTools()...)
 
 	return &agentCommands{
 		ls:              lsCmd,
-		pull:            pullCmd,
 		resume:          resumeCmd,
 		lsMachine:       lsMachine,
-		pullMachine:     pullMachine,
-		pullSessionID:   pullSessionID,
 		resumeSessionID: resumeSessionID,
-		resumePrintOnly: resumePrintOnly,
-		resumeRemote:    resumeRemote,
-		resumeAgent:     resumeAgent,
+		resumeMachine:   resumeMachine,
 	}
 }
 
@@ -80,15 +58,8 @@ func dispatchAgentCommand(parsedCmd string, cmds *agentCommands, cfgDirectory st
 	switch parsedCmd {
 	case cmds.ls.FullCommand():
 		exitOnErr(runAgentLs(cfgDirectory, *cmds.lsMachine))
-	case cmds.pull.FullCommand():
-		exitOnErr(runAgentPull(cfgDirectory, *cmds.pullMachine, *cmds.pullSessionID))
 	case cmds.resume.FullCommand():
-		if *cmds.resumeRemote != "" {
-			exitOnErr(runAgentResumeRemote(cfgDirectory, *cmds.resumeRemote, *cmds.resumeAgent,
-				*cmds.resumeSessionID))
-		} else {
-			exitOnErr(runAgentResume(*cmds.resumeSessionID, *cmds.resumePrintOnly))
-		}
+		exitOnErr(runAgentResume(cfgDirectory, *cmds.resumeMachine, *cmds.resumeSessionID))
 	default:
 		return false
 	}
@@ -115,52 +86,77 @@ func agentProjectPath() (string, error) {
 	return filepath.ToSlash(path), nil
 }
 
-// agentMachine calls a machine's agent procedures: each agent's are only there while it's
-// installed on the machine, and its app enabled.
-type agentMachine struct {
-	list  func(tool, path string) ([]common.AgentSessionSummary, error)
-	pull  func(tool, path, sessionID string) ([]common.AgentSessionBundle, error)
-	close func()
+// agentProjectLabel is how errors show the project path Desk searched: relative to home.
+func agentProjectLabel(path string) string {
+	if path == "." {
+		return "~"
+	}
+	return "~/" + path
 }
 
-// connectAgentMachine connects to the machine using the default connection policy.
-func connectAgentMachine(cfgDirectory, machine string) (*agentMachine, error) {
+// agentMachineLabel is how errors name machine, empty for this one.
+func agentMachineLabel(machine string) string {
+	return cmp.Or(machine, "this machine")
+}
+
+// agentSessions lists the sessions for the project at path on machine, this one if empty,
+// of every agent installed there, newest first.
+func agentSessions(cfgDirectory, machine, path string) ([]common.AgentSessionSummary, error) {
+	var sessions []common.AgentSessionSummary
+	if machine == "" {
+		homeDir, err := os.UserHomeDir()
+		if err != nil {
+			return nil, fmt.Errorf("failed to get home directory: %w", err)
+		}
+		for _, tool := range common.AgentTools() {
+			local, err := agent.DiscoverAgentSessions(tool, homeDir, path)
+			if err != nil {
+				return nil, fmt.Errorf("failed to discover local %s sessions: %w", tool, err)
+			}
+			sessions = append(sessions, agent.SummarizeAgentSessions(local)...)
+		}
+	} else {
+		remote, err := remoteAgentSessions(cfgDirectory, machine, path)
+		if err != nil {
+			return nil, err
+		}
+		sessions = remote
+	}
+	slices.SortFunc(sessions, func(a, b common.AgentSessionSummary) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+	return sessions, nil
+}
+
+// remoteAgentSessions calls machine's agent procedures: each agent's are only there while
+// it's installed on the machine, and its app enabled.
+func remoteAgentSessions(cfgDirectory, machine, path string) ([]common.AgentSessionSummary, error) {
 	realm, err := deskconn.MachineRealm(machine, cfgDirectory)
 	if err != nil {
 		return nil, fmt.Errorf("unknown machine %q: %w", machine, err)
 	}
-
 	session, err := deskconn.ConnectMachineSession(context.Background(), cfgDirectory, realm,
 		deskconn.DefaultMode(cfgDirectory, realm))
 	if err != nil {
 		return nil, err
 	}
-	if session.Proxied {
-		return &agentMachine{
-			list: func(tool, path string) ([]common.AgentSessionSummary, error) {
-				return deskconn.CallAgentSessionListProxy(session.Session, realm, tool, path)
-			},
-			pull: func(tool, path, sessionID string) ([]common.AgentSessionBundle, error) {
-				return deskconn.CallAgentSessionPullProxy(session.Session, realm, tool, path, sessionID)
-			},
-			close: session.Close,
-		}, nil
-	}
-	return &agentMachine{
-		list: func(tool, path string) ([]common.AgentSessionSummary, error) {
-			return deskconn.CallAgentSessionList(session.Session, tool, path)
-		},
-		pull: func(tool, path, sessionID string) ([]common.AgentSessionBundle, error) {
-			return deskconn.CallAgentSessionPull(session.Session, tool, path, sessionID)
-		},
-		close: session.Close,
-	}, nil
-}
+	defer session.Close()
 
-// agentMissing reports whether err is a machine not having an agent's procedures: the agent
-// isn't installed there, or its app is disabled.
-func agentMissing(err error) bool {
-	return err != nil && strings.Contains(err.Error(), common.ErrNoSuchProcedure)
+	var sessions []common.AgentSessionSummary
+	for _, tool := range common.AgentTools() {
+		var found []common.AgentSessionSummary
+		if session.Proxied {
+			found, err = deskconn.CallAgentSessionListProxy(session.Session, realm, tool, path)
+		} else {
+			found, err = deskconn.CallAgentSessionList(session.Session, tool, path)
+		}
+		if err != nil && strings.Contains(err.Error(), common.ErrNoSuchProcedure) {
+			continue // the agent isn't installed there, or its app is disabled
+		}
+		if err != nil {
+			return nil, fmt.Errorf("failed to list %s sessions on %s: %w", tool, machine, err)
+		}
+		sessions = append(sessions, found...)
+	}
+	return sessions, nil
 }
 
 func runAgentLs(cfgDirectory, machine string) error {
@@ -168,44 +164,14 @@ func runAgentLs(cfgDirectory, machine string) error {
 	if err != nil {
 		return err
 	}
-
-	where := "this machine"
-	var sessions []common.AgentSessionSummary
-	if machine == "" {
-		homeDir, err := os.UserHomeDir()
-		if err != nil {
-			return fmt.Errorf("failed to get home directory: %w", err)
-		}
-		for _, tool := range common.AgentTools() {
-			local, err := agent.DiscoverAgentSessions(tool, homeDir, path)
-			if err != nil {
-				return fmt.Errorf("failed to discover local %s sessions: %w", tool, err)
-			}
-			sessions = append(sessions, agent.SummarizeAgentSessions(local)...)
-		}
-	} else {
-		where = machine
-		m, err := connectAgentMachine(cfgDirectory, machine)
-		if err != nil {
-			return err
-		}
-		defer m.close()
-		for _, tool := range common.AgentTools() {
-			found, err := m.list(tool, path)
-			if agentMissing(err) {
-				continue
-			}
-			if err != nil {
-				return fmt.Errorf("failed to list %s sessions on %s: %w", tool, machine, err)
-			}
-			sessions = append(sessions, found...)
-		}
+	sessions, err := agentSessions(cfgDirectory, machine, path)
+	if err != nil {
+		return err
 	}
 	if len(sessions) == 0 {
-		fmt.Printf("no agent sessions found on %s for this project\n", where)
+		fmt.Printf("no agent sessions found on %s in %s\n", agentMachineLabel(machine), agentProjectLabel(path))
 		return nil
 	}
-	slices.SortFunc(sessions, func(a, b common.AgentSessionSummary) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
 
 	table := tablewriter.NewWriter(os.Stdout)
 	table.Header([]string{"AGENT", "SESSION-ID", "TITLE", "UPDATED"})
@@ -215,114 +181,73 @@ func runAgentLs(cfgDirectory, machine string) error {
 	return table.Render()
 }
 
-func runAgentPull(cfgDirectory, machine, sessionID string) error {
+// findAgentSession returns the session whose id is id, or else the only one whose id starts
+// with it. machine and path only label errors.
+func findAgentSession(sessions []common.AgentSessionSummary, id, machine,
+	path string) (common.AgentSessionSummary, error) {
+	var matches []common.AgentSessionSummary
+	for _, s := range sessions {
+		if s.SessionID == id {
+			return s, nil
+		}
+		if strings.HasPrefix(s.SessionID, id) {
+			matches = append(matches, s)
+		}
+	}
+
+	where := fmt.Sprintf("on %s in %s", agentMachineLabel(machine), agentProjectLabel(path))
+	switch len(matches) {
+	case 1:
+		return matches[0], nil
+	case 0:
+		ls := strings.TrimSpace("desk agent ls " + machine)
+		return common.AgentSessionSummary{}, fmt.Errorf("no agent session matching %q %s; run `%s` to see its sessions",
+			id, where, ls)
+	}
+	lines := []string{fmt.Sprintf("%q matches more than one agent session %s; use a longer prefix:", id, where)}
+	for _, s := range matches {
+		lines = append(lines, fmt.Sprintf("  %s (%s)", s.SessionID, s.Tool))
+	}
+	return common.AgentSessionSummary{}, errors.New(strings.Join(lines, "\n"))
+}
+
+// runAgentResume resumes the session matching id on machine, this one if empty, in the same
+// project `desk agent ls` lists there.
+func runAgentResume(cfgDirectory, machine, id string) error {
 	path, err := agentProjectPath()
 	if err != nil {
 		return err
 	}
-
-	m, err := connectAgentMachine(cfgDirectory, machine)
+	sessions, err := agentSessions(cfgDirectory, machine, path)
 	if err != nil {
 		return err
 	}
-	defer m.close()
-
-	// Each agent errors when it has nothing to pull: that's only an error if none has.
-	var bundles []common.AgentSessionBundle
-	var pullErr error
-	for _, tool := range common.AgentTools() {
-		found, err := m.pull(tool, path, sessionID)
-		if agentMissing(err) {
-			continue
-		}
-		if err != nil {
-			pullErr = cmp.Or(pullErr, fmt.Errorf("failed to pull %s sessions from %s: %w", tool, machine, err))
-			continue
-		}
-		bundles = append(bundles, found...)
-	}
-	if len(bundles) == 0 {
-		return cmp.Or(pullErr, fmt.Errorf("no agent sessions found on %s for this project", machine))
-	}
-
-	homeDir, err := os.UserHomeDir()
-	if err != nil {
-		return fmt.Errorf("failed to get home directory: %w", err)
-	}
-	for _, bundle := range bundles {
-		fileCount, err := deskconn.ExtractAgentTarball(bundle.Tool, bundle.Tarball, homeDir, path)
-		if err != nil {
-			return fmt.Errorf("failed to restore %s session: %w", bundle.Tool, err)
-		}
-		fmt.Printf("pulled %s session (%d file(s)) from %s\n", bundle.Tool, fileCount, machine)
-	}
-	return nil
-}
-
-func runAgentResume(sessionID string, printOnly bool) error {
-	path, err := agentProjectPath()
+	match, err := findAgentSession(sessions, id, machine, path)
 	if err != nil {
 		return err
 	}
-	homeDir, err := os.UserHomeDir()
-	if err != nil {
-		return fmt.Errorf("failed to get home directory: %w", err)
+
+	cmdName, args := agentResumeCommand(match.Tool, match.SessionID)
+	if machine == "" {
+		return launch(match.Tool, cmdName, args)
 	}
 
-	var matches []agent.AgentSessionFile
-	for _, tool := range common.AgentTools() {
-		sessions, err := agent.DiscoverAgentSessions(tool, homeDir, path)
-		if err != nil {
-			return fmt.Errorf("failed to discover local %s sessions: %w", tool, err)
-		}
-		matches = append(matches, agent.SessionsWithIDPrefix(sessions, sessionID)...)
-	}
-	switch {
-	case len(matches) == 0:
-		return fmt.Errorf("no local session matching %q; run `desk agent ls` to see available ids, "+
-			"or `desk agent pull <machine>` first", sessionID)
-	case len(matches) > 1:
-		return fmt.Errorf("%q matches more than one local session; use a longer prefix", sessionID)
-	}
-
-	match := matches[0]
-	cmdName, args := agentResumeCommand(match.Tool, match.ID)
-	if printOnly {
-		fmt.Println(strings.Join(append([]string{cmdName}, args...), " "))
-		return nil
-	}
-
-	return launch(match.Tool, cmdName, args)
-}
-
-// agentResumeCommand returns the command resuming tool's session sessionID: its picker if
-// sessionID is empty.
-func agentResumeCommand(tool, sessionID string) (string, []string) {
-	args := []string{"--resume"}
-	if tool == common.CodexTool {
-		args = []string{"resume"}
-	}
-	if sessionID != "" {
-		args = append(args, sessionID)
-	}
-	return tool, args
-}
-
-func runAgentResumeRemote(cfgDirectory, machine, tool, sessionID string) error {
-	path, err := agentProjectPath()
-	if err != nil {
-		return err
-	}
 	realm, err := deskconn.MachineRealm(machine, cfgDirectory)
 	if err != nil {
 		return fmt.Errorf("unknown machine %q: %w", machine, err)
 	}
-
 	// path is relative to home, so the project matches whatever home is on the machine; the
 	// machine runs the agent as the user's own shell finds it (see userd's userCommand).
-	cmdName, args := agentResumeCommand(tool, sessionID)
 	return deskconn.RunExec(context.Background(), deskconn.DefaultMode(cfgDirectory, realm), realm, cfgDirectory,
 		path, append([]string{cmdName}, args...))
+}
+
+// agentResumeCommand returns the command resuming tool's session sessionID.
+func agentResumeCommand(tool, sessionID string) (string, []string) {
+	if tool == common.CodexTool {
+		return tool, []string{"resume", sessionID}
+	}
+	return tool, []string{"--resume", sessionID}
 }
 
 // launch replaces desk with tool where the OS allows it (not Windows, which has no exec),
