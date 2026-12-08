@@ -1,19 +1,30 @@
 name: Deploy Deskconn Cloud Router
 
 on:
-  workflow_dispatch:
+  # Pull requests only check router.yaml; a merge to main deploys it.
+  pull_request:
+    paths:
+      - deploy/cloud-router/**
+      - .github/workflows/cloud-router.yml
+  push:
+    branches:
+      - main
+    paths:
+      - deploy/cloud-router/**
+      - .github/workflows/cloud-router.yml
 
 permissions:
   contents: read
 
+# One run per ref at a time: main deploys in push order, so an older build can't deploy after a
+# newer one. A pull request's newer commits cancel its earlier check.
 concurrency:
-  group: cloud-router-production
+  group: cloud-router-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  deploy:
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+  build:
     runs-on: ubuntu-24.04
-    environment: cloud-router-production
     steps:
       - uses: actions/checkout@v7
         with:
@@ -31,6 +42,44 @@ jobs:
         run: |
           rustup toolchain install 1.99.0 --profile minimal
           cargo +1.99.0 build --release --locked -p xconn --features router --bin xconn
+
+      # The same check deploy.sh runs on the VPS, which also loads the TLS files: the runner
+      # has no Let's Encrypt certificate, so a throwaway one stands in for it.
+      - name: Validate router.yaml
+        run: |
+          set -euo pipefail
+          tls="$RUNNER_TEMP/tls"
+          mkdir -p "$tls"
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
+            -subj /CN=api.deskconn.com -keyout "$tls/privkey.pem" -out "$tls/fullchain.pem"
+          sed "s|/etc/letsencrypt/live/api.deskconn.com/|$tls/|g" deploy/cloud-router/router.yaml \
+            > "$RUNNER_TEMP/router.yaml"
+          xconn-source/target/release/xconn router validate --config "$RUNNER_TEMP/router.yaml"
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          name: xconn
+          path: xconn-source/target/release/xconn
+          retention-days: 1
+
+  deploy:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    environment: cloud-router-production
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: xconn
+          path: xconn-source/target/release
+
+      # Artifacts don't keep file modes.
+      - run: chmod +x xconn-source/target/release/xconn
 
       - name: Deploy to production
         env:
