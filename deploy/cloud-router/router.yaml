@@ -100,6 +100,18 @@ realms:
         - uri: 'com.deskconn.share.info'
           match: exact
           allow: [call]
+      # The share site's key (account service's principals.share): may look up shares and sign
+      # itself out, nothing else of the account's.
+      'user:share':
+        - uri: 'com.deskconn.share.received'
+          match: exact
+          allow: [call]
+        - uri: 'com.deskconn.share.info'
+          match: exact
+          allow: [call]
+        - uri: 'com.deskconn.account.principal.delete'
+          match: exact
+          allow: [call]
       'xconnio:deskconn:app:web': &signup
         - uri: 'com.deskconn.account.create'
           match: exact
@@ -260,6 +272,7 @@ realm_source:
     control_roles:
       - 'user:cra'
       - 'user:cryptosign'
+      - 'user:share'
       - 'share:guest'
     realm_roles:
       'user:member':
