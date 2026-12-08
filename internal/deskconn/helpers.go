@@ -141,11 +141,44 @@ func Logout(ctx context.Context, cfgDirectory string) error {
 	if err != nil {
 		return err
 	}
-	if err := c.Logout(cloudSession, strings.Split(string(pubKey), " ")[0]); err != nil {
+	authid, privKey, err := common.ReadCredentials(cfgDirectory)
+	if err != nil {
+		return err
+	}
+	publicKey := strings.Split(string(pubKey), " ")[0]
+	if err := revokeKey(ctx, c, cloudSession, authid, privKey, publicKey); err != nil {
 		return err
 	}
 
 	return RemoveCredentialsFiles(cfgDirectory)
+}
+
+// revokeKey revokes publicKey on session, signed in with it as authid. The router ends the
+// sessions of a key it deletes, session too, which can cut off its answer. Then the key is
+// gone if session ended and signing in with the key again is refused: a refusal alone may
+// be the router failing to look the key up.
+func revokeKey(ctx context.Context, c *Cloud, session *xconn.Session,
+	authid, privateKey, publicKey string) error {
+	err := c.Logout(session, publicKey)
+	if err == nil {
+		return nil
+	}
+	select {
+	case <-session.Done():
+	case <-time.After(time.Second):
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	again, signInErr := ConnectCloudCryptosign(ctx, authid, privateKey)
+	if signInErr == nil {
+		_ = again.Leave()
+		return err
+	}
+	if strings.Contains(signInErr.Error(), ErrAuthenticationFailed) {
+		return nil
+	}
+	return err
 }
 
 func ConnectCloudRealm(cfgDirectory string) (*xconn.Session, error) {

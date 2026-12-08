@@ -237,9 +237,10 @@ func (s *Store) SessionLeft(session uint64) {
 	}
 }
 
-// Follow keeps the machine's shares in step with the share service while cloud is connected:
-// revocations as they come, and a sync now and then. It returns when ctx ends.
-func (s *Store) Follow(ctx context.Context, cloud *xconn.Session, machineID, privateKey string) {
+// Follow keeps the machine's shares in step with the share service while cloud, the machine's
+// session, is connected: a sync now and then. A revoked share is refused at its next download
+// until a sync drops it. It returns when ctx ends.
+func (s *Store) Follow(ctx context.Context, cloud *xconn.Session, privateKey string) {
 	signer, err := machineSigner(privateKey)
 	if err != nil {
 		log.Warnf("shares: machine key: %v", err)
@@ -255,22 +256,8 @@ func (s *Store) Follow(ctx context.Context, cloud *xconn.Session, machineID, pri
 		s.mu.Unlock()
 	}()
 
-	topic := fmt.Sprintf(common.TopicShareRevokeFormat, machineID)
-	subscription := cloud.Subscribe(topic, func(event *xconn.Event) {
-		if id, err := event.ArgString(0); err == nil {
-			s.remove(id)
-		}
-	}).SendContext(ctx)
-	if subscription.Err != nil {
-		// A Hub that doesn't allow it yet: revoked shares are dropped on the next sync, and the
-		// share service refuses their downloads meanwhile.
-		log.Printf("shares: follow revocations: %v", subscription.Err)
-	} else {
-		defer func() { _ = subscription.Unsubscribe() }()
-	}
-
 	// Again and again while connected, not only on connecting: a share whose share.create went
-	// unanswered, or whose revoke never arrived, would otherwise stay until the machine reconnects.
+	// unanswered, or that was revoked, would otherwise stay until the machine reconnects.
 	interval := SyncInterval // read once: tests set it
 	for {
 		s.releaseLater() //nolint:contextcheck // a release outlives the session it was for

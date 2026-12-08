@@ -12,48 +12,35 @@ import (
 	"github.com/xconnio/xconn/bindings/go"
 )
 
-// The account service backend: it keeps the accounts and their machines, signs users in by
-// having them approve the CLI's key in a browser and tells machines' daemons who may connect.
+// The account service backend: the cloud router keeps the accounts and their machines (its
+// io.xconn.iam procedures), and the account service signs users in by having them approve the
+// CLI's key in a browser.
 
 const (
 	procedureCLILoginStart   = "com.deskconn.account.login.cli.start"
 	procedureCLILoginPoll    = "com.deskconn.account.login.cli.poll"
-	procedureAccountGet      = "com.deskconn.account.get"
-	procedurePrincipalDelete = "com.deskconn.account.principal.delete"
+	procedureAccountGet      = "io.xconn.iam.account.get"
+	procedurePrincipalDelete = "io.xconn.iam.principal.delete"
 
-	procedureDesktopList   = "com.deskconn.desktop.list"
-	procedureDesktopAttach = "com.deskconn.desktop.attach"
-	procedureDesktopDetach = "com.deskconn.desktop.detach"
+	procedureResourceList   = "io.xconn.iam.resource.list"
+	procedureResourceCreate = "io.xconn.iam.resource.create"
+	procedureResourceDelete = "io.xconn.iam.resource.delete"
 
-	procedureDesktopKeyList      = "com.deskconn.desktop.access.key.list"
-	topicDesktopKeyAddedFormat   = "com.deskconn.desktop.%s.key.add"
-	topicDesktopKeyRemovedFormat = "com.deskconn.desktop.%s.key.remove"
-	topicDesktopAccessRevokedFmt = "com.deskconn.desktop.%s.access.revoke"
-	topicDesktopAccessRoleFmt    = "com.deskconn.desktop.%s.access.role"
-	topicDesktopDetachFormat     = "com.deskconn.desktop.%s.detach"
-
-	// The account service shows its users' notifications on a machine with
-	// procedureDesktopNotifyFormat.
-	procedureDesktopNotifyFormat = "com.deskconn.desktop.%s.notify"
-	roleAccountService           = "xconnio:deskconn:cloud:service:account"
+	// In the machine's realm: who may connect, and when that changes.
+	procedureAccessKeys = "io.xconn.iam.resource.access.keys"
+	topicAccessChanged  = "io.xconn.iam.resource.access.on_change"
 )
 
 func accountServiceCloud() *deskconn.Cloud {
 	return &deskconn.Cloud{
-		Login:                    accountServiceLogin,
-		Name:                     accountServiceName,
-		Logout:                   accountServiceLogout,
-		Machines:                 accountServiceMachines,
-		Attach:                   accountServiceAttach,
-		Detach:                   accountServiceDetach,
-		ProcedureListKeys:        procedureDesktopKeyList,
-		TopicKeyAddedFormat:      topicDesktopKeyAddedFormat,
-		TopicKeyRemovedFormat:    topicDesktopKeyRemovedFormat,
-		TopicAccessRevokedFormat: topicDesktopAccessRevokedFmt,
-		TopicAccessRoleFormat:    topicDesktopAccessRoleFmt,
-		TopicDetachFormat:        topicDesktopDetachFormat,
-		ProcedureNotifyFormat:    procedureDesktopNotifyFormat,
-		NotifyCallerRole:         roleAccountService,
+		Login:              accountServiceLogin,
+		Name:               accountServiceName,
+		Logout:             accountServiceLogout,
+		Machines:           accountServiceMachines,
+		Attach:             accountServiceAttach,
+		Detach:             accountServiceDetach,
+		ProcedureListKeys:  procedureAccessKeys,
+		TopicAccessChanged: topicAccessChanged,
 	}
 }
 
@@ -184,29 +171,30 @@ func accountServiceName(session *xconn.Session) (string, error) {
 }
 
 func accountServiceLogout(session *xconn.Session, publicKey string) error {
-	return session.Call(procedurePrincipalDelete).Arg(publicKey).Send().Err
+	return session.Call(procedurePrincipalDelete).Kwarg("public_key", publicKey).Send().Err
 }
 
 func accountServiceMachines(session *xconn.Session) ([]common.Machine, error) {
-	callResp := session.Call(procedureDesktopList).Send()
+	callResp := session.Call(procedureResourceList).Send()
 	if callResp.Err != nil {
-		return []common.Machine{}, callResp.Err
+		return nil, callResp.Err
 	}
-
 	var machines []common.Machine
-	jsonData, err := json.Marshal(callResp.Args)
+	if len(callResp.Args) == 0 {
+		return machines, nil
+	}
+	jsonData, err := json.Marshal(callResp.Args[0])
 	if err != nil {
-		return []common.Machine{}, err
+		return nil, err
 	}
 	if err := json.Unmarshal(jsonData, &machines); err != nil {
-		return []common.Machine{}, err
+		return nil, fmt.Errorf("unexpected response from resource list: %w", err)
 	}
-
 	return machines, nil
 }
 
 func accountServiceAttach(session *xconn.Session, machineID, publicKey, name string) (string, error) {
-	callResp := session.Call(procedureDesktopAttach).Args(machineID, publicKey, name).Send()
+	callResp := session.Call(procedureResourceCreate).Args(name, machineID, publicKey).Send()
 	if callResp.Err != nil {
 		return "", callResp.Err
 	}
@@ -217,6 +205,18 @@ func accountServiceAttach(session *xconn.Session, machineID, publicKey, name str
 	return respDict.String("realm")
 }
 
+// accountServiceDetach deletes the machine whose authid is machineID: the router knows its
+// machines by their own IDs. One that isn't the account's is already detached, such as one
+// removed in the web app, so its credentials can still go.
 func accountServiceDetach(session *xconn.Session, machineID string) error {
-	return session.Call(procedureDesktopDetach).Args(machineID).Send().Err
+	machines, err := accountServiceMachines(session)
+	if err != nil {
+		return err
+	}
+	for _, machine := range machines {
+		if machine.Authid == machineID {
+			return session.Call(procedureResourceDelete).Args(machine.ID).Send().Err
+		}
+	}
+	return nil
 }

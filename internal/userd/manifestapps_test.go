@@ -59,7 +59,7 @@ func setupManager(t *testing.T) (*xconn.Session, *xconn.Session) {
 	require.NoError(t, err)
 	t.Cleanup(router.Close)
 	t.Cleanup(func() { _ = listener.Close() })
-	caller, err := connectAs(router, common.LocalRealm, "alice", common.CloudRoleOwner)
+	caller, err := connectAs(router, common.LocalRealm, "alice", common.RoleOwner)
 	require.NoError(t, err)
 	return callee, caller
 }
@@ -435,7 +435,7 @@ func TestManifestAppNeedsManager(t *testing.T) {
 	t.Cleanup(func() { _ = listener.Close() })
 	require.NoError(t, userd.NewDeskconn(false, t.TempDir()).Register(callee))
 
-	member, err := connectAs(router, common.LocalRealm, "bob", "user:member")
+	member, err := connectAs(router, common.LocalRealm, "bob", common.RoleMember)
 	require.NoError(t, err)
 	require.ErrorContains(t, registerManifest(member, readManifest(t)), common.ErrNotAuthorized)
 	require.ErrorContains(t, unregisterManifest(member, "example"), common.ErrNotAuthorized)

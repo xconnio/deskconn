@@ -8,7 +8,6 @@ import (
 
 	"github.com/xconnio/deskconn/internal/common"
 	xconnd "github.com/xconnio/deskconn/internal/connectivity"
-	"github.com/xconnio/deskconn/internal/notify"
 	"github.com/xconnio/xconn/bindings/go"
 )
 
@@ -41,24 +40,11 @@ type Cloud struct {
 	// Detach removes machine machineID, on a session signed in as one of its users.
 	Detach func(session *xconn.Session, machineID string) error
 
-	// How the machine's daemon follows who may connect to it, on the cloud realm (see
-	// xconn.CloudConfig): ProcedureListKeys lists the keys, and the topics, which take the
-	// machine ID, are published when one is added or removed and when it is detached.
-	ProcedureListKeys     string
-	TopicKeyAddedFormat   string
-	TopicKeyRemovedFormat string
-	// TopicAccessRevokedFormat, also taking the machine ID, is published when a user's access
-	// to the machine is revoked.
-	TopicAccessRevokedFormat string
-	// TopicAccessRoleFormat, also taking the machine ID, is published when a user's role on
-	// the machine changes.
-	TopicAccessRoleFormat string
-	TopicDetachFormat     string
-
-	// A machine shows its user's notifications (Notify) from ProcedureNotifyFormat, taking its
-	// machine ID, when NotifyCallerRole calls it.
-	ProcedureNotifyFormat string
-	NotifyCallerRole      string
+	// How the machine's daemon follows who may connect to it, in its own realm (see
+	// xconnd.CloudConfig): ProcedureListKeys lists the keys, and TopicAccessChanged is published
+	// when they change.
+	ProcedureListKeys  string
+	TopicAccessChanged string
 }
 
 var cloud *Cloud //nolint:gochecknoglobals // set once at startup, see SetCloud
@@ -73,10 +59,8 @@ func currentCloud() (*Cloud, error) {
 	return cloud, nil
 }
 
-// DaemonCloudConfig is how xconn serves this machine through the cloud. Notifications sent to it
-// are shown with onNotify.
-func DaemonCloudConfig(cfgDirectory string,
-	onNotify func(context.Context, notify.Notification) error) (*xconnd.CloudConfig, error) {
+// DaemonCloudConfig is how xconn serves this machine through the cloud.
+func DaemonCloudConfig(cfgDirectory string) (*xconnd.CloudConfig, error) {
 	c, err := currentCloud()
 	if err != nil {
 		return nil, err
@@ -86,20 +70,12 @@ func DaemonCloudConfig(cfgDirectory string,
 		return nil, err
 	}
 	return &xconnd.CloudConfig{
-		Address:                  common.CloudQUICAddress(),
-		TLSConfig:                common.CloudQUICTLSConfig(),
-		Realm:                    common.CloudRealm,
-		ProcedureListKeys:        c.ProcedureListKeys,
-		TopicKeyAddedFormat:      c.TopicKeyAddedFormat,
-		TopicKeyRemovedFormat:    c.TopicKeyRemovedFormat,
-		TopicAccessRevokedFormat: c.TopicAccessRevokedFormat,
-		TopicAccessRoleFormat:    c.TopicAccessRoleFormat,
-		TopicDetachFormat:        c.TopicDetachFormat,
-		CredentialsFile:          credentialsFile,
-		PrincipalsFile:           filepath.Join(cfgDirectory, "principals.json"),
-		ICEServers:               xconnd.ICEServers(),
-		ProcedureNotifyFormat:    c.ProcedureNotifyFormat,
-		NotifyCallerRole:         c.NotifyCallerRole,
-		OnNotify:                 onNotify,
+		Address:            common.CloudQUICAddress(),
+		TLSConfig:          common.CloudQUICTLSConfig(),
+		ProcedureListKeys:  c.ProcedureListKeys,
+		TopicAccessChanged: c.TopicAccessChanged,
+		CredentialsFile:    credentialsFile,
+		PrincipalsFile:     filepath.Join(cfgDirectory, "principals.json"),
+		ICEServers:         xconnd.ICEServers(),
 	}, nil
 }

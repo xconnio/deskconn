@@ -166,7 +166,7 @@ func runUserd(settings serveSettings) {
 	common.SafeGo(func() {
 		defer close(xconnDone)
 		if !standalone {
-			cloudConfig, err := deskconn.DaemonCloudConfig(cfgDirectory, deskconnApis.ShowNotification)
+			cloudConfig, err := deskconn.DaemonCloudConfig(cfgDirectory)
 			if err != nil {
 				log.Fatal(err)
 			}

@@ -16,10 +16,10 @@ import (
 // ShareGuests lets this machine's share downloaders connect to it directly (connectivity.ShareGuests).
 func (d *Deskconn) ShareGuests() *share.Store { return d.shares }
 
-// OnCloudSession follows the share service for as long as the cloud session is up.
-func (d *Deskconn) OnCloudSession(ctx context.Context, cloud *xconn.Session, machineID string,
+// OnCloudSession follows the share service for as long as the machine's session is up.
+func (d *Deskconn) OnCloudSession(ctx context.Context, cloud *xconn.Session, _ string,
 	credentials *connectivity.Credentials) {
-	d.shares.Follow(ctx, cloud, machineID, credentials.PrivateKey)
+	d.shares.Follow(ctx, cloud, credentials.PrivateKey)
 }
 
 // handleShareAdd serves a share, for the machine's owners and admins. Encrypted: a public

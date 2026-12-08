@@ -55,8 +55,8 @@ func tempDirInHome(t *testing.T) string {
 	return dir
 }
 
-// shareService fakes deskconn-share on the cloud realm: it authorizes every download, and
-// records the calls.
+// shareService fakes the share service, as the router forwards it the machine's calls: it
+// authorizes every download, and records the calls.
 type shareService struct {
 	mu            sync.Mutex
 	authorized    []string
@@ -171,7 +171,7 @@ func (r *rig) start(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		r.store.Follow(ctx, r.cloud, machineID, hex.EncodeToString(r.machineKey.Seed()))
+		r.store.Follow(ctx, r.cloud, hex.EncodeToString(r.machineKey.Seed()))
 	}()
 	select {
 	case <-r.service.synced:
@@ -434,18 +434,6 @@ func TestPublicFileShare(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "hello, share", string(data))
 
-	// A revoked share stops being served at once.
-	require.NoError(t, r.publisher.Publish(fmt.Sprintf(common.TopicShareRevokeFormat, machineID)).
-		Args(id).Send().Err)
-	require.Eventually(t, func() bool {
-		_, err := r.downloader(id, keys.ContentKey).open(t, id)
-		return err != nil && err.Error() == share.ErrNotFound
-	}, 5*time.Second, 50*time.Millisecond)
-	// A stream opened before is closed too: a download under way stops.
-	_ = opened.conn.SetDeadline(time.Now().Add(5 * time.Second))
-	_ = common.WriteEncryptedMsg(opened.conn, common.FSRequest{Op: common.FSOpRead, Length: 12}, opened.send)
-	var resp common.FSResponse
-	require.Error(t, common.ReadEncryptedMsg(opened.conn, &resp, opened.recv))
 }
 
 func TestNamedShareSignatures(t *testing.T) {

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -22,7 +23,6 @@ import (
 )
 
 const (
-	cloudRealm  = "cloud"
 	deviceRealm = "device"
 	userAuthID  = "alice"
 
@@ -30,11 +30,53 @@ const (
 	machineID     = "machine"
 	hubName       = "localhost"
 	procedureKeys = "keys"
+	topicChanged  = "changed"
 	appPrefix     = "com.deskconn."
 	roleMember    = "member"
 	// unreachableSTUN keeps direct connections to host candidates.
 	unreachableSTUN = "stun:127.0.0.1:9"
 )
+
+// accessList is the cloud's list of who may connect to the machine, as it serves it in the
+// machine's realm: key expiries in Unix milliseconds.
+type accessList struct {
+	mu         sync.Mutex
+	principals []app.CryptosignPrincipal
+	service    *api.Session
+}
+
+// serveAccess registers the list in the machine's realm, with principals on it.
+func serveAccess(ctx context.Context, t *testing.T, router *api.Router,
+	principals ...app.CryptosignPrincipal) *accessList {
+	t.Helper()
+	service, err := api.ConnectInMemory(router, deviceRealm)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = service.Close() })
+	list := &accessList{principals: principals, service: service}
+	require.NoError(t, service.Register(procedureKeys, func(context.Context, *api.Invocation) *api.Result {
+		list.mu.Lock()
+		data, err := json.Marshal(list.principals)
+		list.mu.Unlock()
+		var listed []any
+		if err == nil {
+			err = json.Unmarshal(data, &listed)
+		}
+		if err != nil {
+			return &api.Result{Err: err}
+		}
+		return api.NewResult(listed)
+	}).SendContext(ctx).Err)
+	return list
+}
+
+// set replaces the list and tells the machine it changed.
+func (l *accessList) set(ctx context.Context, t *testing.T, principals ...app.CryptosignPrincipal) {
+	t.Helper()
+	l.mu.Lock()
+	l.principals = principals
+	l.mu.Unlock()
+	require.NoError(t, l.service.Publish(topicChanged).Acknowledge(true).SendContext(ctx).Err)
+}
 
 type cloudPolicy struct{}
 
@@ -50,29 +92,15 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 	cloudRouter, err := api.NewRouter(nil)
 	require.NoError(t, err)
 	defer cloudRouter.Close()
-	for _, realm := range []string{deviceRealm, cloudRealm} {
-		require.NoError(t, cloudRouter.AddRealm(realm, &api.RealmConfig{AutoDiscloseCaller: true, Meta: true}))
-	}
+	require.NoError(t, cloudRouter.AddRealm(deviceRealm, &api.RealmConfig{AutoDiscloseCaller: true, Meta: true}))
 	listener, err := api.NewServer(cloudRouter, cloudPolicy{}, nil).ListenQUIC(ctx, "127.0.0.1:0", nil)
 	require.NoError(t, err)
 	defer listener.Close()
-	service, err := api.ConnectInMemory(cloudRouter, cloudRealm)
 	keyExpiry := time.Now().Add(time.Hour).Unix()
-	require.NoError(t, err)
-	defer service.Close()
-	require.NoError(t, service.Register(procedureKeys, func(_ context.Context, _ *api.Invocation) *api.Result {
-		publication := service.Publish("add.machine").
-			Args("carol", "key3", "member").
-			Acknowledge(true).
-			SendContext(ctx)
-		if publication.Err != nil {
-			return &api.Result{Err: publication.Err}
-		}
-		return api.NewResult(
-			[]any{map[string]any{"authid": userAuthID, "authorized_keys": []any{"key1"}, "authrole": "owner",
-				"key_expires_at": map[string]any{"key1": keyExpiry}}},
-		)
-	}).SendContext(ctx).Err)
+	alice := app.CryptosignPrincipal{AuthID: userAuthID, AuthorizedKeys: []string{"key1"}, AuthRole: "owner",
+		KeyExpiresAt: map[string]int64{"key1": keyExpiry * 1000}}
+	carol := app.CryptosignPrincipal{AuthID: keptUser, AuthorizedKeys: []string{"key3"}, AuthRole: roleMember}
+	access := serveAccess(ctx, t, cloudRouter, alice, carol)
 	local, socket, localSession, err := app.StartAppLayer("local", filepath.Join(t.TempDir(), "app.sock"))
 	require.NoError(t, err)
 	defer local.Close()
@@ -121,11 +149,11 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 			}
 		},
 		Address: listener.Address, TLSConfig: &tls.Config{ServerName: hubName, MinVersion: tls.VersionTLS13},
-		RootCertificates: [][]byte{listener.Certificate}, Realm: cloudRealm, MachineID: machineID,
+		RootCertificates: [][]byte{listener.Certificate}, MachineID: machineID,
 		CredentialsFile: credentialsPath, PrincipalsFile: principalsPath,
-		ProcedureListKeys: procedureKeys, TopicKeyAddedFormat: "add.%s", TopicKeyRemovedFormat: "remove.%s",
-		ICEServers:        []api.WebRTCICEServer{{URLs: []string{unreachableSTUN}}},
-		TopicDetachFormat: "detach.%s", RetryInterval: 10 * time.Millisecond,
+		ProcedureListKeys: procedureKeys, TopicAccessChanged: topicChanged,
+		ICEServers:    []api.WebRTCICEServer{{URLs: []string{unreachableSTUN}}},
+		RetryInterval: 10 * time.Millisecond,
 	}
 	go func() {
 		application := &app.App{Session: localSession, Prefixes: []string{appPrefix},
@@ -159,10 +187,8 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 		reply := caller.Call("com.deskconn.echo").Arg("cloud to app").SendContext(ctx)
 		return reply.Err == nil && reply.ArgStringOr(0, "") == "cloud to app"
 	}, 3*time.Second, time.Millisecond)
-	require.NoError(
-		t,
-		service.Publish("add.machine").Args("bob", bobPublic, "member").Acknowledge(true).SendContext(ctx).Err,
-	)
+	bob := app.CryptosignPrincipal{AuthID: "bob", AuthorizedKeys: []string{bobPublic}, AuthRole: roleMember}
+	access.set(ctx, t, alice, bob, carol)
 	require.Eventually(t, func() bool {
 		principals, err := app.ReadPrincipalsFromFile(principalsPath)
 		return err == nil && len(principals) == 3
@@ -270,10 +296,9 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 	davePublic, davePrivate, err := auth.GenerateCryptoSignKeyPair()
 	require.NoError(t, err)
 	expired := time.Now().Add(-time.Minute).Unix()
-	require.NoError(
-		t,
-		service.Publish("add.machine").Args("dave", davePublic, "member", expired).Acknowledge(true).SendContext(ctx).Err,
-	)
+	daveListed := app.CryptosignPrincipal{AuthID: "dave", AuthorizedKeys: []string{davePublic}, AuthRole: roleMember,
+		KeyExpiresAt: map[string]int64{davePublic: expired * 1000}}
+	access.set(ctx, t, alice, bob, carol, daveListed)
 	require.Eventually(t, func() bool {
 		principals, err := app.ReadPrincipalsFromFile(principalsPath)
 		return err == nil && len(principals) == 4 && principals[3].KeyExpiresAt[davePublic] == expired
@@ -292,17 +317,12 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 	require.Nil(t, dave, "an expired key must not open a direct session")
 	require.Error(t, err)
 	require.Regexp(t, rejectedSession, err.Error())
-	require.NoError(
-		t,
-		service.Publish("remove.machine").
-			Arg(map[string]any{"bob": []any{bobPublic}, "dave": []any{davePublic}}).
-			Acknowledge(true).
-			SendContext(ctx).
-			Err,
-	)
+	bob.AuthorizedKeys = nil
+	access.set(ctx, t, alice, bob, carol)
 	require.Eventually(t, func() bool {
 		principals, err := app.ReadPrincipalsFromFile(principalsPath)
-		return err == nil && len(principals) == 2 && principals[0].AuthID == userAuthID
+		return err == nil && len(principals) == 3 && principals[1].AuthID == "bob" &&
+			len(principals[1].AuthorizedKeys) == 0
 	}, time.Second, time.Millisecond)
 	revoked, err := api.ConnectWebRTCContext(ctx, directConfig)
 	if revoked != nil {
@@ -331,13 +351,13 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 	require.NoError(t, survived.Err, "a managed session's direct path must survive the Hub going away")
 	require.Equal(t, "managed after hub restart", survived.ArgStringOr(0, ""))
 	checkStream(managedSurvivor)
-	require.NoError(t, service.Publish("detach.machine").Acknowledge(true).SendContext(ctx).Err)
-	require.Eventually(
-		t,
-		func() bool { _, err := os.Stat(credentialsPath); return os.IsNotExist(err) },
-		3*time.Second,
-		time.Millisecond,
-	)
+	// desk detach removes the credentials, and the router ends the machine's session: it waits to
+	// be attached again.
+	require.NoError(t, os.Remove(credentialsPath))
+	require.NoError(t, reconnected.Close())
+	_, err = os.Stat(principalsPath)
+	require.NoError(t, err)
+	time.Sleep(100 * time.Millisecond)
 	require.NoError(t, os.WriteFile(credentialsPath, data, 0600))
 	reattached, _, err := listener.AcceptConnection(ctx)
 	require.NoError(t, err)
@@ -394,7 +414,7 @@ func TestCloudReconnectStopsDuringRetryDelay(t *testing.T) {
 			finished := make(chan error, 1)
 			go func() {
 				finished <- app.Run(ctx, &app.App{Session: session, Prefixes: []string{appPrefix}}, &app.CloudConfig{
-					Address: "127.0.0.1:1", Realm: cloudRealm, MachineID: machineID,
+					Address: "127.0.0.1:1", MachineID: machineID,
 					CredentialsFile: credentialsPath, PrincipalsFile: filepath.Join(directory, "principals.json"),
 					ProcedureListKeys: procedureKeys, RootCertificates: [][]byte{[]byte("invalid certificate")},
 					RetryInterval: retry, OnError: func(err error) { failures <- err },

@@ -42,7 +42,7 @@ func Attach(ctx context.Context, desktopName string, prompt func(url, userCode s
 	}
 	defer func() { _ = session.Leave() }()
 	defer func() {
-		if err := c.Logout(session, publicKey); err != nil {
+		if err := revokeKey(ctx, c, session, authid, privateKey, publicKey); err != nil {
 			until := "it expires"
 			if !expiresAt.IsZero() {
 				until = expiresAt.Local().Format(time.DateTime)

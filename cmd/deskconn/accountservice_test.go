@@ -105,3 +105,64 @@ func TestAccountServiceLoginGivesUpAfterFailedPolls(t *testing.T) {
 	_, _, err := accountServiceLogin(t.Context(), "pubkey", "laptop", "attach", func(string, string) {})
 	require.ErrorContains(t, err, "failed to check login")
 }
+
+const testResourceID = "resource-1"
+
+// The account's machines are the router's resources: attaching creates one, detaching deletes
+// it by its own ID, and logging out deletes the key.
+func TestAccountServiceMachines(t *testing.T) {
+	router, err := xconn.NewRouter(nil)
+	require.NoError(t, err)
+	t.Cleanup(router.Close)
+	require.NoError(t, router.AddRealm(common.CloudRealm, &xconn.RealmConfig{}))
+	service, err := xconn.ConnectInMemory(router, common.CloudRealm)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = service.Close() })
+
+	var machines []any
+	calls := map[string][]any{}
+	handle := func(procedure string, answer func(inv *xconn.Invocation) *xconn.Result) {
+		require.NoError(t, service.Register(procedure, func(_ context.Context, inv *xconn.Invocation) *xconn.Result {
+			calls[procedure] = inv.Args()
+			if len(inv.Kwargs()) > 0 {
+				calls[procedure] = append(calls[procedure], inv.Kwargs())
+			}
+			return answer(inv)
+		}).Send().Err)
+	}
+	handle(procedureResourceList, func(*xconn.Invocation) *xconn.Result { return xconn.NewResult(machines) })
+	handle(procedureResourceCreate, func(inv *xconn.Invocation) *xconn.Result {
+		name, _ := inv.ArgString(0)
+		authid, _ := inv.ArgString(1)
+		machine := map[string]any{"id": testResourceID, "name": name, "authid": authid, "realm": "realm-1",
+			"role": accessRoleOwner}
+		machines = append(machines, machine)
+		return xconn.NewResult(machine)
+	})
+	handle(procedureResourceDelete, func(*xconn.Invocation) *xconn.Result { return xconn.NewResult() })
+	handle(procedurePrincipalDelete, func(*xconn.Invocation) *xconn.Result { return xconn.NewResult() })
+	session, err := xconn.ConnectInMemory(router, common.CloudRealm)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = session.Close() })
+
+	listed, err := accountServiceMachines(session)
+	require.NoError(t, err)
+	require.Empty(t, listed)
+
+	realm, err := accountServiceAttach(session, "machine-id", "machine-key", "laptop")
+	require.NoError(t, err)
+	require.Equal(t, "realm-1", realm)
+	require.Equal(t, []any{"laptop", "machine-id", "machine-key"}, calls[procedureResourceCreate])
+
+	listed, err = accountServiceMachines(session)
+	require.NoError(t, err)
+	require.Equal(t, []common.Machine{{ID: testResourceID, Authid: "machine-id", Name: "laptop", Realm: "realm-1"}},
+		listed)
+
+	require.NoError(t, accountServiceDetach(session, "machine-id"))
+	require.Equal(t, []any{testResourceID}, calls[procedureResourceDelete])
+	require.NoError(t, accountServiceDetach(session, "another"))
+
+	require.NoError(t, accountServiceLogout(session, "cli-key"))
+	require.Equal(t, []any{map[string]any{"public_key": "cli-key"}}, calls[procedurePrincipalDelete])
+}

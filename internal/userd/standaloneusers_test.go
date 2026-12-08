@@ -277,8 +277,7 @@ func TestStandaloneUsersAPI(t *testing.T) {
 
 func TestStandaloneUsersOnlyForAdmins(t *testing.T) {
 	// A realm where callers of every role may call, so that it's the procedures refusing.
-	roles := []string{common.RoleAdmin, common.RoleOwner, common.RoleMember, common.CloudRoleOwner,
-		common.CloudRoleAdmin}
+	roles := []string{common.RoleAdmin, common.RoleOwner, common.RoleMember}
 	realm := &xconn.RealmConfig{AutoDiscloseCaller: true}
 	for _, role := range roles { // and the built-in trusted
 		realm.Roles = append(realm.Roles, xconn.RealmRole{Name: role, Permissions: []xconn.Permission{

@@ -22,7 +22,7 @@ func (g guests) ServesNamed() bool { return g.named }
 func TestDirectLoginsLetShareDownloadersIn(t *testing.T) {
 	policy := NewAuthenticator([]*CryptosignPrincipal{
 		{AuthID: "alice", AuthorizedKeys: []string{"alice-key"}, AuthRole: "owner"},
-	}, "")
+	})
 	login := func(a auth.ServerAuthenticator, request func(*messages.Hello) auth.Request, authid string) (string, error) {
 		response, err := a.Authenticate(request(messages.NewHello("realm-1", authid, nil, nil, nil)))
 		if err != nil {
