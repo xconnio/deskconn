@@ -125,7 +125,7 @@ func (d *Deskconn) openTerminal(ctx context.Context, owner, caller string, req c
 		return req.Session, attachment, err
 	}
 
-	create, err := d.terminalCreateOptions(owner, caller, req) //nolint:contextcheck // bounds its own lookups
+	create, err := d.terminalCreateOptions(ctx, owner, caller, req)
 	if err != nil {
 		return "", nil, err
 	}
@@ -144,9 +144,13 @@ func (d *Deskconn) openTerminal(ctx context.Context, owner, caller string, req c
 
 // terminalCreateOptions is the interactive shell a create request starts, set up as
 // startPtySession sets up a shell.
-func (d *Deskconn) terminalCreateOptions(owner, caller string, req common.TerminalControlMsg) (
+func (d *Deskconn) terminalCreateOptions(ctx context.Context, owner, caller string, req common.TerminalControlMsg) (
 	terminal.CreateOptions, error) {
 	dir := req.Dir
+	if dir == "" && req.PrevSession != "" {
+		// Home, if the previous session's directory can't be found.
+		dir, _ = d.terminals.WorkDir(ctx, owner, req.PrevSession)
+	}
 	if dir == "" || !filepath.IsAbs(dir) {
 		home, err := d.shellSession.resolveStartDir("")
 		if err != nil {
@@ -154,7 +158,7 @@ func (d *Deskconn) terminalCreateOptions(owner, caller string, req common.Termin
 		}
 		dir = filepath.Join(home, dir)
 	}
-	command, args, env := userCommand(defaultShell(), nil)
+	command, args, env := userCommand(defaultShell(), nil) //nolint:contextcheck // bounds its own lookups
 	if withIntegration, envWithIntegration, err := d.shellIntegration.apply(command, args, env); err == nil {
 		args, env = withIntegration, envWithIntegration
 	} else {

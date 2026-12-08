@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -272,4 +273,45 @@ func TestTerminalSessionOwnership(t *testing.T) {
 	takerScreen := watchTerminal(taker)
 	require.Equal(t, pid, askPID(t, taker, takerScreen, "taker"))
 	taker.Close()
+}
+
+func TestTerminalStartsInPrevSessionDir(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("a shell's directory is found from /proc")
+	}
+	d, _ := terminalDaemon(t)
+	prev, reply, err := openTerminal(t, d, terminalOwner, common.TerminalControlMsg{Op: common.TerminalOpCreate})
+	require.NoError(t, err)
+	prevScreen := watchTerminal(prev)
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	require.NoError(t, prev.SendInput([]byte("cd "+dir+" && echo mo\"\"ved\n")))
+	prevScreen.waitFor(t, `moved\r?\n`)
+
+	next, _, err := openTerminal(t, d, terminalOwner,
+		common.TerminalControlMsg{Op: common.TerminalOpCreate, PrevSession: reply.Session})
+	require.NoError(t, err)
+	nextScreen := watchTerminal(next)
+	require.NoError(t, next.SendInput([]byte("echo di\"\"r=$PWD\n")))
+	require.Equal(t, dir, nextScreen.waitFor(t, `dir=(\S+)\r?\n`))
+
+	// A directory since removed leaves the next one in home.
+	gone, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	require.NoError(t, prev.SendInput([]byte("cd "+gone+" && rmdir "+gone+" && echo r\"\"emoved\n")))
+	prevScreen.waitFor(t, `removed\r?\n`)
+	homed, _, err := openTerminal(t, d, terminalOwner,
+		common.TerminalControlMsg{Op: common.TerminalOpCreate, PrevSession: reply.Session})
+	require.NoError(t, err)
+	homedScreen := watchTerminal(homed)
+	require.NoError(t, homed.SendInput([]byte("echo di\"\"r=$PWD\n")))
+	require.Equal(t, os.Getenv("HOME"), homedScreen.waitFor(t, `dir=(\S+)\r?\n`))
+
+	// Another caller's session isn't looked into.
+	other, _, err := openTerminal(t, d, "other-authid",
+		common.TerminalControlMsg{Op: common.TerminalOpCreate, PrevSession: reply.Session})
+	require.NoError(t, err)
+	otherScreen := watchTerminal(other)
+	require.NoError(t, other.SendInput([]byte("echo di\"\"r=$PWD\n")))
+	require.Equal(t, os.Getenv("HOME"), otherScreen.waitFor(t, `dir=(\S+)\r?\n`))
 }

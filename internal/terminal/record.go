@@ -24,6 +24,8 @@ type record struct {
 	Command string    `json:"command"`
 	Created time.Time `json:"created"`
 	PID     int       `json:"pid"` // the worker's
+	// ShellPID is the shell's, for the directory it's in (see Manager.WorkDir).
+	ShellPID int `json:"shell_pid,omitempty"`
 	// Secret authenticates a connection to the worker, as a second check after the
 	// terminals directory being private to its user.
 	Secret string `json:"secret"`
