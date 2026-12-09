@@ -306,6 +306,11 @@ realm_source:
           uri: 'io.xconn.peer.offer'
           match: exact
           allow: [call]
+        # Restarts ICE on an open direct connection after a network change.
+        - &peer_offer_restart
+          uri: 'io.xconn.peer.offer.restart'
+          match: exact
+          allow: [call]
         - &peer_publish_candidate
           uri: 'io.xconn.peer.offerer_candidates'
           match: exact
@@ -322,6 +327,7 @@ realm_source:
         - *machine_subscribe_candidate
         - *peer_resolve
         - *peer_offer
+        - *peer_offer_restart
         - *peer_publish_candidate
         - *peer_subscribe_candidate
         - uri: 'com.deskconn.admin.'
@@ -364,6 +370,9 @@ realm_source:
           match: exact
           allow: [register]
         - uri: 'io.xconn.peer.offer'
+          match: exact
+          allow: [register]
+        - uri: 'io.xconn.peer.offer.restart'
           match: exact
           allow: [register]
         - uri: 'io.xconn.peer.offerer_candidates'
