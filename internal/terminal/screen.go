@@ -1,6 +1,8 @@
 package terminal
 
 import (
+	"bytes"
+	"strconv"
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
@@ -39,6 +41,8 @@ type screen struct {
 	privateModes  map[int]bool // the restoredModes that are set
 	title         string
 	lastPrinted   rune
+	// str is a control string the screen reads itself rather than the parser (see write).
+	str controlString
 
 	history *history
 	parser  *ansi.Parser
@@ -196,9 +200,25 @@ func defaultTabs(cols int) []bool {
 	return tabs
 }
 
+// controlString is an OSC, DCS, SOS, PM or APC string being read.
+type controlString struct {
+	open bool
+	osc  bool
+	data []byte // an OSC's
+}
+
 // write runs output through the screen.
 func (s *screen) write(p []byte) {
 	for i := 0; i < len(p); {
+		// The parser takes 0x9C in a string as ST, and a byte past ASCII in an SOS, PM or APC
+		// as ending it, where UTF-8 terminals take them as part of a character: the string
+		// goes on, and what follows isn't printed.
+		if s.str.open || (p[i] >= 0x80 && s.takeString()) {
+			s.offset++
+			s.stringByte(p[i])
+			i++
+			continue
+		}
 		// Printable ASCII between sequences, most of any output, goes straight on the screen.
 		if p[i] >= 0x20 && p[i] < 0x7f && s.parser.State() == parser.GroundState {
 			j := i + 1
@@ -212,6 +232,48 @@ func (s *screen) write(p []byte) {
 		s.offset++
 		s.parser.Advance(p[i])
 		i++
+	}
+}
+
+// takeString takes over reading the control string the parser is in, if it's in one.
+func (s *screen) takeString() bool {
+	state := s.parser.State()
+	switch state {
+	case parser.OscStringState, parser.DcsStringState, parser.SosStringState, parser.PmStringState,
+		parser.ApcStringState:
+	default:
+		return false
+	}
+	s.str.open, s.str.osc = true, state == parser.OscStringState
+	s.str.data = s.str.data[:0]
+	if s.str.osc {
+		s.str.data = append(s.str.data, s.parser.Data()...)
+	}
+	s.parser.Reset()
+	return true
+}
+
+// stringByte reads a byte of the control string the screen took over, ending it as the
+// parser does: on BEL for an OSC, on ESC, which goes on to the parser for its ST, or on
+// CAN or SUB, which cancel it.
+func (s *screen) stringByte(b byte) {
+	switch {
+	case b == 0x1b || (b == 0x07 && s.str.osc):
+		s.str.open = false
+		if s.str.osc {
+			if cmd, _, ok := bytes.Cut(s.str.data, []byte{';'}); ok {
+				if n, err := strconv.Atoi(string(cmd)); err == nil {
+					s.osc(n, s.str.data)
+				}
+			}
+		}
+		if b == 0x1b {
+			s.parser.Advance(b)
+		}
+	case b == 0x18 || b == 0x1a:
+		s.str.open = false
+	case s.str.osc && b >= 0x20 && len(s.str.data) < parserData:
+		s.str.data = append(s.str.data, b)
 	}
 }
 
