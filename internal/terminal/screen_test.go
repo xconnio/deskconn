@@ -237,6 +237,29 @@ func TestResetAndSoftReset(t *testing.T) {
 	requireSame(t, s, restored(t, s, 20, 3))
 }
 
+func TestUTF8InControlStrings(t *testing.T) {
+	// ✳ is E2 9C B3, and 0x9C is also the 8-bit ST: as in Claude Code's title, it doesn't end
+	// the OSC, and nothing after it is printed. Nor in the other strings.
+	for _, seq := range []string{
+		"\x1b]0;✳ Claude Code\x07",
+		"\x1b]2;✳ Claude Code\x1b\\",
+		"\x1bPq✳ é\x1b\\",
+		"\x1b_G✳ é\x1b\\",
+		"\x1b^✳\x07 é\x1b\\",
+		"\x1bX✳ é\x18",
+	} {
+		t.Run(fmt.Sprintf("%q", seq), func(t *testing.T) {
+			s := NewScreen(20, 2, historyLimit)
+			s.Write([]byte("> " + seq + "hint"))
+			require.Equal(t, "> hint\n", s.Text())
+			if strings.HasPrefix(seq, "\x1b]") {
+				require.Contains(t, s.State(), `title="✳ Claude Code"`)
+			}
+			requireSame(t, s, restored(t, s, 20, 2))
+		})
+	}
+}
+
 func TestGarbageDoesNotBreakScreen(t *testing.T) {
 	s := NewScreen(20, 5, historyLimit)
 	// Truncated and invalid sequences, invalid UTF-8, huge parameters and a long OSC.
