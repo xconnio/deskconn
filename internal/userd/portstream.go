@@ -77,7 +77,7 @@ func (d *Deskconn) handleQUICPortReverseStream(stream net.Conn) {
 		return
 	}
 
-	ln, listenErr := net.Listen("tcp", ":"+ctrl.RemotePort)
+	ln, listenErr := net.Listen("tcp", ":"+ctrl.RemotePort) //nolint:gosec // reverse forwards listen on every interface
 	ack := common.PortReverseMsg{Op: common.PortRevOpListen}
 	if listenErr != nil {
 		ack.Error = listenErr.Error()
