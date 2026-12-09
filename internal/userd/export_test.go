@@ -25,9 +25,6 @@ func NewCapabilities(own []*App, cfgDirectory string, session *xconn.Session) (*
 	return &Capabilities{c}, c.register(session)
 }
 
-func (c *Capabilities) Enabled(id string) bool        { return c.c.enabled(id) }
-func (c *Capabilities) List() xconn.InvocationHandler { return c.c.handleList }
-func (c *Capabilities) Set() xconn.InvocationHandler  { return c.c.handleSet }
 func (c *Capabilities) AddExternal(sessionID uint64, apps []*App) error {
 	return c.c.addExternal(sessionID, apps)
 }

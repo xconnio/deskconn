@@ -27,7 +27,8 @@ their procedures over routed and direct connections.
    until an owner or admin enables it. Ids must be unique on the machine. The apps are listed until the app's session
    leaves.
 4. **Follow enabled apps.** Call `com.deskconn.capabilities.list` for every app's
-   `{"id", "name", "enabled", "key_exchange", "requires"}`, and subscribe to
+   `{"id", "name", "enabled", "key_exchange", "requires"}`. It's end-to-end encrypted with the daemon's own key exchange,
+   `com.deskconn.key.exchange` (`appkit.ProcedureKeyExchange`). Subscribe to
    `com.deskconn.capabilities.on_change`, published with the same list whenever an app is enabled or
    disabled. Register an app's procedures while it's enabled and unregister them while it's disabled; keep the key
    exchange registered.
@@ -74,3 +75,5 @@ desk app ls office
 desk app unregister office remote-control
 ```
 
+`desk app` goes through the local daemon. The procedures that list, watch, enable, register and unregister apps are all
+end-to-end encrypted, so the router in between can't read them.

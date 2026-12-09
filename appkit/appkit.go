@@ -22,11 +22,13 @@ const LocalRealm = common.LocalRealm
 // session leaves.
 const ProcedureAppRegister = common.ProcedureAppRegister
 
-// ProcedureCapabilitiesList lists every app, with whether it's enabled, and
-// TopicCapabilitiesChanged is published with the same list when an app is enabled or
-// disabled.
+// ProcedureCapabilitiesList lists every app, with whether it's enabled. It's end-to-end
+// encrypted: call it with EncryptedCall, with keys from a ClientKeyExchange with
+// ProcedureKeyExchange, deskconnd's own. TopicCapabilitiesChanged is published with the same
+// list, plain, when an app is enabled or disabled.
 const (
 	ProcedureCapabilitiesList = common.ProcedureCapabilitiesList
+	ProcedureKeyExchange      = common.ProcedureKeyExchange
 	TopicCapabilitiesChanged  = common.TopicCapabilitiesChanged
 )
 

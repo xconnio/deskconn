@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -412,27 +411,27 @@ func storeManifest(directory string, m *manifestApp) error {
 }
 
 // handleManifestRegister registers a manifest app, or replaces the one with the same id.
-// Its argument is the app's files as JSON, {"<path>": "<content>"} as common.ReadManifestFiles
-// returns them, app.yaml at the root. It
-// returns the app's id. Only the machine's owner and admins may call it (see
-// ProcedureManifestRegister).
-func (c *capabilities) handleManifestRegister(_ context.Context, inv *xconn.Invocation) *xconn.Result {
+// Its argument is common.ManifestRegisterArgs, the app's files as common.ReadManifestFiles
+// returns them, app.yaml at the root. It returns the app's id, encrypted. Only the machine's
+// owner and admins may call it (see ProcedureManifestRegister).
+func (d *Deskconn) handleManifestRegister(_ context.Context, inv *xconn.Invocation) *xconn.Result {
 	if !isManager(inv) {
 		return xconn.NewResultError(common.ErrNotAuthorized, "only the machine's owner and admins may register apps")
 	}
-	payload, err := inv.ArgBytes(0)
-	if err != nil {
-		return xconn.NewResultError(common.ErrInvalidArgument, err.Error())
+	enc, errResult := d.callerKeys(inv)
+	if errResult != nil {
+		return errResult
 	}
-	var files map[string]string
-	if err := json.Unmarshal(payload, &files); err != nil {
-		return xconn.NewResultError(common.ErrInvalidArgument, err.Error())
+	var args common.ManifestRegisterArgs
+	if errResult := decryptArgs(enc, inv, &args); errResult != nil {
+		return errResult
 	}
-	m, err := resolveManifest(files)
+	m, err := resolveManifest(args.Files)
 	if err != nil {
 		return xconn.NewResultError(common.ErrInvalidArgument, err.Error())
 	}
 
+	c := d.capabilities
 	c.Lock()
 	defer c.Unlock()
 	if _, ok := c.manifests[m.app.ID]; !ok && slices.ContainsFunc(c.apps(), func(a *app) bool {
@@ -447,20 +446,26 @@ func (c *capabilities) handleManifestRegister(_ context.Context, inv *xconn.Invo
 	c.manifests[m.app.ID] = m
 	c.publish()
 	log.Printf("Registered manifest app %s", m.app.ID)
-	return xconn.NewResult(m.app.ID)
+	return encryptResult(enc, m.app.ID)
 }
 
-// handleManifestUnregister removes the manifest app with the given id. Only the machine's
-// owner and admins may call it (see ProcedureManifestUnregister).
-func (c *capabilities) handleManifestUnregister(_ context.Context, inv *xconn.Invocation) *xconn.Result {
+// handleManifestUnregister removes the manifest app common.ManifestUnregisterArgs names. Only
+// the machine's owner and admins may call it (see ProcedureManifestUnregister).
+func (d *Deskconn) handleManifestUnregister(_ context.Context, inv *xconn.Invocation) *xconn.Result {
 	if !isManager(inv) {
 		return xconn.NewResultError(common.ErrNotAuthorized, "only the machine's owner and admins may unregister apps")
 	}
-	id, err := inv.ArgString(0)
-	if err != nil {
-		return xconn.NewResultError(common.ErrInvalidArgument, err.Error())
+	enc, errResult := d.callerKeys(inv)
+	if errResult != nil {
+		return errResult
 	}
+	var args common.ManifestUnregisterArgs
+	if errResult := decryptArgs(enc, inv, &args); errResult != nil {
+		return errResult
+	}
+	id := args.ID
 
+	c := d.capabilities
 	c.Lock()
 	defer c.Unlock()
 	if _, ok := c.manifests[id]; !ok {
@@ -478,7 +483,7 @@ func (c *capabilities) handleManifestUnregister(_ context.Context, inv *xconn.In
 	}
 	c.publish()
 	log.Printf("Unregistered manifest app %s", id)
-	return xconn.NewResult()
+	return encryptResult(enc, nil)
 }
 
 // handleManifestGet returns an enabled manifest app's resolved app.yaml.

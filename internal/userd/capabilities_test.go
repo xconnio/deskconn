@@ -23,9 +23,7 @@ func TestCapabilitiesSetNeedsManager(t *testing.T) {
 	t.Cleanup(appRouter.Close)
 	t.Cleanup(func() { _ = appListener.Close() })
 
-	caps, err := userd.NewCapabilities([]*userd.App{{ID: "screenshot", Name: "Screenshot"}}, dir, appSession)
-	require.NoError(t, err)
-	require.NoError(t, appSession.Register(common.ProcedureCapabilitiesSet, caps.Set()).Send().Err)
+	require.NoError(t, userd.NewDeskconn(false, dir).Register(appSession))
 
 	device, err := xconnd.NewDeviceRouter(machineRealm)
 	require.NoError(t, err)
@@ -44,7 +42,11 @@ func TestCapabilitiesSetNeedsManager(t *testing.T) {
 
 	set := func(t *testing.T, caller *xconn.Session, enabled bool) error {
 		t.Helper()
-		return caller.Call(common.ProcedureCapabilitiesSet).Args("screenshot", enabled).Send().Err
+		return setApp(caller, "files", enabled)
+	}
+	enabled := func(t *testing.T, caller *xconn.Session) bool {
+		t.Helper()
+		return findApp(t, caller, "files").Enabled
 	}
 
 	for _, role := range []string{common.RoleOwner, common.RoleAdmin} {
@@ -52,9 +54,9 @@ func TestCapabilitiesSetNeedsManager(t *testing.T) {
 			caller, err := connectAs(device, machineRealm, "alice", role)
 			require.NoError(t, err)
 			require.NoError(t, set(t, caller, false))
-			require.False(t, caps.Enabled("screenshot"))
+			require.False(t, enabled(t, caller))
 			require.NoError(t, set(t, caller, true))
-			require.True(t, caps.Enabled("screenshot"))
+			require.True(t, enabled(t, caller))
 		})
 	}
 
@@ -62,7 +64,7 @@ func TestCapabilitiesSetNeedsManager(t *testing.T) {
 		caller, err := connectAs(device, machineRealm, "bob", "member")
 		require.NoError(t, err)
 		require.ErrorContains(t, set(t, caller, false), common.ErrNotAuthorized)
-		require.True(t, caps.Enabled("screenshot"))
+		require.True(t, enabled(t, caller))
 	})
 
 	// Cloud callers get deskconn-router's roles, which the machine router doesn't know.

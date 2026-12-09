@@ -64,10 +64,34 @@ func setupManager(t *testing.T) (*xconn.Session, *xconn.Session) {
 	return callee, caller
 }
 
-func registerManifest(caller *xconn.Session, files map[string]string) *xconn.Result {
-	payload, _ := json.Marshal(files)
-	resp := caller.Call(common.ProcedureManifestRegister).Args(payload).Send()
-	return resp
+// appCall makes an encrypted call to procedure as caller, with args as its JSON argument,
+// and unmarshals the reply into out unless it's nil.
+func appCall(caller *xconn.Session, procedure string, args, out any) error {
+	enc, err := common.ClientKeyExchange(caller)
+	if err != nil {
+		return err
+	}
+	payload, err := json.Marshal(args)
+	if err != nil {
+		return err
+	}
+	reply, err := common.EncryptedCall(caller, procedure, payload, enc)
+	if err != nil || out == nil {
+		return err
+	}
+	return json.Unmarshal(reply, out)
+}
+
+func registerManifest(caller *xconn.Session, files map[string]string) error {
+	return appCall(caller, common.ProcedureManifestRegister, common.ManifestRegisterArgs{Files: files}, nil)
+}
+
+func unregisterManifest(caller *xconn.Session, id string) error {
+	return appCall(caller, common.ProcedureManifestUnregister, common.ManifestUnregisterArgs{ID: id}, nil)
+}
+
+func setApp(caller *xconn.Session, id string, enabled bool) error {
+	return appCall(caller, common.ProcedureCapabilitiesSet, common.CapabilitiesSetArgs{ID: id, Enabled: enabled}, nil)
 }
 
 // decode converts a call's first result to out, through JSON.
@@ -90,7 +114,7 @@ type listedApp struct {
 func findApp(t *testing.T, caller *xconn.Session, id string) *listedApp {
 	t.Helper()
 	var apps []listedApp
-	decode(t, caller.Call(common.ProcedureCapabilitiesList).Send(), &apps)
+	require.NoError(t, appCall(caller, common.ProcedureCapabilitiesList, nil, &apps))
 	for _, a := range apps {
 		if a.ID == id {
 			return &a
@@ -105,10 +129,9 @@ func TestManifestApp(t *testing.T) {
 	d := userd.NewDeskconn(false, cfgDirectory)
 	require.NoError(t, d.Register(callee))
 
-	resp := registerManifest(caller, readManifest(t))
-	require.NoError(t, resp.Err)
-	id, err := resp.ArgString(0)
-	require.NoError(t, err)
+	var id string
+	require.NoError(t, appCall(caller, common.ProcedureManifestRegister,
+		common.ManifestRegisterArgs{Files: readManifest(t)}, &id))
 	require.Equal(t, "example", id)
 
 	require.Equal(t, &listedApp{
@@ -146,18 +169,18 @@ func TestManifestApp(t *testing.T) {
 	}
 
 	// Disabled apps can't be fetched, nor their files.
-	require.NoError(t, caller.Call(common.ProcedureCapabilitiesSet).Args(id, false).Send().Err)
+	require.NoError(t, setApp(caller, id, false))
 	require.ErrorContains(t, caller.Call(common.ProcedureManifestGet).Args(id).Send().Err, "disabled")
 	require.ErrorContains(t, caller.Call(common.ProcedureManifestFile).Args(id, "icons/app.png").Send().Err,
 		"disabled")
-	require.NoError(t, caller.Call(common.ProcedureCapabilitiesSet).Args(id, true).Send().Err)
+	require.NoError(t, setApp(caller, id, true))
 
 	// Re-registering replaces the app. A draft screen nothing includes yet can name a PNG
 	// file, which is sent but not kept.
 	files := readManifest(t)
 	files["screens/draft.yaml"] = "id: draft\nchildren:\n  - icon: icons/draft.png\n"
 	files["icons/draft.png"] = files["icons/app.png"]
-	require.NoError(t, registerManifest(caller, files).Err)
+	require.NoError(t, registerManifest(caller, files))
 	require.ErrorContains(t, caller.Call(common.ProcedureManifestFile).Args(id, "icons/draft.png").Send().Err,
 		"example has no PNG file icons/draft.png")
 	require.NoFileExists(t, filepath.Join(cfgDirectory, "manifests", id, "icons", "draft.png"))
@@ -173,7 +196,7 @@ func TestManifestApp(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, bytes.HasPrefix(stored, []byte("\x89PNG")))
 
-	require.NoError(t, caller.Call(common.ProcedureManifestUnregister).Args(id).Send().Err)
+	require.NoError(t, unregisterManifest(caller, id))
 	require.Nil(t, findApp(t, caller, id))
 	require.ErrorContains(t, caller.Call(common.ProcedureManifestGet).Args(id).Send().Err, "not found")
 	require.NoDirExists(t, filepath.Join(cfgDirectory, "manifests", id))
@@ -330,7 +353,7 @@ func TestManifestAppRejected(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			files := readManifest(t)
 			test.change(files)
-			require.ErrorContains(t, registerManifest(caller, files).Err, test.err)
+			require.ErrorContains(t, registerManifest(caller, files), test.err)
 		})
 	}
 }
@@ -342,6 +365,8 @@ func TestCapabilitiesWatch(t *testing.T) {
 	updates := make(chan []listedApp, 10)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
+	enc, err := common.ClientKeyExchange(caller)
+	require.NoError(t, err)
 	go func() {
 		watch, err := caller.Call(common.ProcedureCapabilitiesWatch).StreamContext(ctx)
 		if err != nil {
@@ -355,7 +380,13 @@ func TestCapabilitiesWatch(t *testing.T) {
 				done <- err
 				return
 			}
-			data, _ := json.Marshal(r.Args[0])
+			// Later key exchanges on the session, as setApp's, don't change the watch's keys.
+			encrypted, _ := r.Args[0].([]byte)
+			data, err := common.DecryptPayload(encrypted, enc.ReceiveKey)
+			if err != nil {
+				done <- err
+				return
+			}
 			var apps []listedApp
 			_ = json.Unmarshal(data, &apps)
 			updates <- apps
@@ -382,10 +413,10 @@ func TestCapabilitiesWatch(t *testing.T) {
 
 	require.Nil(t, has(next(), "example"))
 
-	require.NoError(t, registerManifest(caller, readManifest(t)).Err)
+	require.NoError(t, registerManifest(caller, readManifest(t)))
 	require.True(t, has(next(), "example").Enabled)
 
-	require.NoError(t, caller.Call(common.ProcedureCapabilitiesSet).Args("example", false).Send().Err)
+	require.NoError(t, setApp(caller, "example", false))
 	require.False(t, has(next(), "example").Enabled)
 
 	cancel()
@@ -406,7 +437,6 @@ func TestManifestAppNeedsManager(t *testing.T) {
 
 	member, err := connectAs(router, common.LocalRealm, "bob", "user:member")
 	require.NoError(t, err)
-	require.ErrorContains(t, registerManifest(member, readManifest(t)).Err, common.ErrNotAuthorized)
-	require.ErrorContains(t, member.Call(common.ProcedureManifestUnregister).Args("example").Send().Err,
-		common.ErrNotAuthorized)
+	require.ErrorContains(t, registerManifest(member, readManifest(t)), common.ErrNotAuthorized)
+	require.ErrorContains(t, unregisterManifest(member, "example"), common.ErrNotAuthorized)
 }

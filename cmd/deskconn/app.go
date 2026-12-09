@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -78,14 +77,6 @@ func dispatchAppCommand(parsedCmd string, cmds *appCommands, cfgDirectory string
 }
 
 func listApps(cfgDirectory, machine string) error {
-	result, err := deskconn.CallMachine(cfgDirectory, machine, common.ProcedureCapabilitiesList)
-	if err != nil {
-		return err
-	}
-	data, err := json.Marshal(result)
-	if err != nil {
-		return err
-	}
 	var apps []struct {
 		ID       string   `json:"id"`
 		Name     string   `json:"name"`
@@ -93,7 +84,8 @@ func listApps(cfgDirectory, machine string) error {
 		Requires []string `json:"requires"`
 		Manifest bool     `json:"manifest"`
 	}
-	if err := json.Unmarshal(data, &apps); err != nil {
+	if err := deskconn.CallMachine(cfgDirectory, machine, common.ProcedureCapabilitiesList, nil,
+		&apps); err != nil {
 		return err
 	}
 
@@ -111,21 +103,19 @@ func registerApp(cfgDirectory, machine, directory string) error {
 	if err != nil {
 		return err
 	}
-	payload, err := json.Marshal(files)
-	if err != nil {
-		return err
-	}
 
-	id, err := deskconn.CallMachine(cfgDirectory, machine, common.ProcedureManifestRegister, payload)
-	if err != nil {
+	var id string
+	if err := deskconn.CallMachine(cfgDirectory, machine, common.ProcedureManifestRegister,
+		common.ManifestRegisterArgs{Files: files}, &id); err != nil {
 		return err
 	}
-	fmt.Printf("registered %v on %s\n", id, machine)
+	fmt.Printf("registered %s on %s\n", id, machine)
 	return nil
 }
 
 func unregisterApp(cfgDirectory, machine, id string) error {
-	if _, err := deskconn.CallMachine(cfgDirectory, machine, common.ProcedureManifestUnregister, id); err != nil {
+	if err := deskconn.CallMachine(cfgDirectory, machine, common.ProcedureManifestUnregister,
+		common.ManifestUnregisterArgs{ID: id}, nil); err != nil {
 		return err
 	}
 	fmt.Printf("unregistered %s from %s\n", id, machine)
@@ -133,7 +123,8 @@ func unregisterApp(cfgDirectory, machine, id string) error {
 }
 
 func setAppEnabled(cfgDirectory, machine, id string, enabled bool) error {
-	if _, err := deskconn.CallMachine(cfgDirectory, machine, common.ProcedureCapabilitiesSet, id, enabled); err != nil {
+	if err := deskconn.CallMachine(cfgDirectory, machine, common.ProcedureCapabilitiesSet,
+		common.CapabilitiesSetArgs{ID: id, Enabled: enabled}, nil); err != nil {
 		return err
 	}
 	state := "disabled"
