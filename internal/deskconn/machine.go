@@ -2,6 +2,7 @@ package deskconn
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -88,25 +89,30 @@ func FetchMachineInfo(cfgDirectory, realm, mode string) ([]byte, error) {
 	return CallFileOp(session.Session, common.ProcedureMachineInfo, nil)
 }
 
-// CallMachine calls procedure with args on machine, routed over QUIC, and returns its
-// first result.
-func CallMachine(cfgDirectory, machine, procedure string, args ...any) (any, error) {
+// CallMachine makes an end-to-end encrypted call to procedure on machine, by name, alias or
+// ID, with args as its JSON argument, connected to as DefaultMode picks, and unmarshals the
+// decrypted reply into out unless it's nil.
+func CallMachine(cfgDirectory, machine, procedure string, args, out any) error {
 	realm, err := MachineRealm(machine, cfgDirectory)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	session, err := connectivity.ConnectMachineRealmQUIC(context.Background(), realm, cfgDirectory)
+	payload, err := json.Marshal(args)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	defer func() { _ = session.Close() }()
+	session, err := ConnectMachineSession(context.Background(), cfgDirectory, realm, DefaultMode(cfgDirectory, realm))
+	if err != nil {
+		return err
+	}
+	defer session.Close()
 
-	resp := session.Call(procedure).Args(args...).Send()
-	if resp.Err != nil {
-		return nil, resp.Err
+	reply, err := callFileOp(session, realm, procedure, payload)
+	if err != nil {
+		return err
 	}
-	if resp.ArgsLen() == 0 {
-		return nil, nil
+	if out == nil {
+		return nil
 	}
-	return resp.Args[0], nil
+	return json.Unmarshal(reply, out)
 }

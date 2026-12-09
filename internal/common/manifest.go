@@ -11,6 +11,24 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// CapabilitiesSetArgs is ProcedureCapabilitiesSet's argument: the app and whether to
+// enable it.
+type CapabilitiesSetArgs struct {
+	ID      string `json:"id"`
+	Enabled bool   `json:"enabled"`
+}
+
+// ManifestRegisterArgs is ProcedureManifestRegister's argument: the app's files as
+// ReadManifestFiles returns them.
+type ManifestRegisterArgs struct {
+	Files map[string]string `json:"files"`
+}
+
+// ManifestUnregisterArgs is ProcedureManifestUnregister's argument: the app to remove.
+type ManifestUnregisterArgs struct {
+	ID string `json:"id"`
+}
+
 // ManifestPNGPrefix starts a manifest app's PNG file as ReadManifestFiles returns it: the
 // image as a data URI, so it travels in JSON like the YAML files.
 const ManifestPNGPrefix = "data:image/png;base64,"

@@ -290,10 +290,16 @@ func (c *capabilities) list() []any {
 	return result
 }
 
-func (c *capabilities) handleList(_ context.Context, _ *xconn.Invocation) *xconn.Result {
+// handleCapabilitiesList returns the apps' list, encrypted (see ProcedureCapabilitiesList).
+func (d *Deskconn) handleCapabilitiesList(_ context.Context, inv *xconn.Invocation) *xconn.Result {
+	enc, errResult := d.callerKeys(inv)
+	if errResult != nil {
+		return errResult
+	}
+	c := d.capabilities
 	c.Lock()
 	defer c.Unlock()
-	return xconn.NewResult(c.list(), true)
+	return encryptResult(enc, c.list())
 }
 
 // isManager reports whether inv's caller is one of the machine's owners or admins. xconn's
@@ -318,20 +324,35 @@ func (c *capabilities) notify() {
 	c.changed = make(chan struct{})
 }
 
-// handleWatch sends the apps' list as a progressive result right away and again whenever it
-// changes, so remote clients follow it live: TopicCapabilitiesChanged only reaches the local
-// realm. The caller must ask for progressive results. The call ends after watchDuration.
-func (c *capabilities) handleWatch(ctx context.Context, inv *xconn.Invocation) *xconn.Result {
+// handleCapabilitiesWatch sends the apps' list, encrypted, as a progressive result right away
+// and again whenever it changes, so remote clients follow it live: TopicCapabilitiesChanged
+// only reaches the local realm. All are encrypted with the keys the caller had when it called,
+// whatever exchanges follow. The caller must ask for progressive results. The call ends after
+// watchDuration.
+func (d *Deskconn) handleCapabilitiesWatch(ctx context.Context, inv *xconn.Invocation) *xconn.Result {
 	if inv.SendProgress == nil {
 		return xconn.NewResultError(common.ErrInvalidArgument, "call with receive_progress")
 	}
+	enc, errResult := d.callerKeys(inv)
+	if errResult != nil {
+		return errResult
+	}
+	c := d.capabilities
 	timeout := time.NewTimer(watchDuration)
 	defer timeout.Stop()
 	for {
 		c.Lock()
 		apps, changed := c.list(), c.changed
 		c.Unlock()
-		if err := inv.SendProgress([]any{apps}, nil); err != nil {
+		data, err := json.Marshal(apps)
+		if err != nil {
+			return xconn.NewResultError(common.ErrOperationFailed, err.Error())
+		}
+		encrypted, err := common.EncryptPayload(data, enc.sendKey)
+		if err != nil {
+			return xconn.NewResultError(common.ErrOperationFailed, err.Error())
+		}
+		if err := inv.SendProgress([]any{encrypted}, nil); err != nil {
 			return xconn.NewResultError(common.ErrOperationFailed, err.Error())
 		}
 		select {
@@ -344,22 +365,24 @@ func (c *capabilities) handleWatch(ctx context.Context, inv *xconn.Invocation) *
 	}
 }
 
-// handleSet enables or disables one app: args are the app id and the new enabled state.
-// It returns the apps' list and whether anything changed (false if the app already was).
-// Only the machine's owner and admins may call it (see ProcedureCapabilitiesSet).
-func (c *capabilities) handleSet(_ context.Context, inv *xconn.Invocation) *xconn.Result {
+// handleCapabilitiesSet enables or disables one app, as common.CapabilitiesSetArgs says, and
+// returns the apps' list, encrypted. Only the machine's owner and admins may call it (see
+// ProcedureCapabilitiesSet).
+func (d *Deskconn) handleCapabilitiesSet(_ context.Context, inv *xconn.Invocation) *xconn.Result {
 	if !isManager(inv) {
 		return xconn.NewResultError(common.ErrNotAuthorized, "only the machine's owner and admins may enable apps")
 	}
-	id, err := inv.ArgString(0)
-	if err != nil {
-		return xconn.NewResultError(common.ErrInvalidArgument, err.Error())
+	enc, errResult := d.callerKeys(inv)
+	if errResult != nil {
+		return errResult
 	}
-	enabled, err := inv.ArgBool(1)
-	if err != nil {
-		return xconn.NewResultError(common.ErrInvalidArgument, err.Error())
+	var args common.CapabilitiesSetArgs
+	if errResult := decryptArgs(enc, inv, &args); errResult != nil {
+		return errResult
 	}
+	id, enabled := args.ID, args.Enabled
 
+	c := d.capabilities
 	c.Lock()
 	defer c.Unlock()
 	apps := c.apps()
@@ -368,7 +391,7 @@ func (c *capabilities) handleSet(_ context.Context, inv *xconn.Invocation) *xcon
 		return xconn.NewResultError(common.ErrInvalidArgument, "app not found: "+id)
 	}
 	if enabled == c.isEnabled(id) {
-		return xconn.NewResult(c.list(), false)
+		return encryptResult(enc, c.list())
 	}
 
 	if enabled {
@@ -395,7 +418,7 @@ func (c *capabilities) handleSet(_ context.Context, inv *xconn.Invocation) *xcon
 		return xconn.NewResultError(common.ErrOperationFailed, err.Error())
 	}
 	c.publish()
-	return xconn.NewResult(c.list(), true)
+	return encryptResult(enc, c.list())
 }
 
 // save writes the apps' enabled states to capabilities.json. c must be locked.

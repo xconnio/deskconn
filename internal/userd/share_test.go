@@ -296,7 +296,7 @@ func TestShareProcedures(t *testing.T) {
 		caller, err := connectAs(rig.remote, "remote", "owner@example.com", common.CloudRoleOwner)
 		require.NoError(t, err)
 		defer caller.Close()
-		require.NoError(t, caller.Call(common.ProcedureCapabilitiesSet).Args("files", enabled).Send().Err)
+		require.NoError(t, setApp(caller, "files", enabled))
 	}
 	setFiles(false)
 	missing := add

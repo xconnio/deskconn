@@ -131,12 +131,13 @@ const ProcedureFileCat = "com.deskconn.file.cat"
 // enabled. Apps served outside userd, like media-app's, are listed while their process
 // is connected. ProcedureCapabilitiesSet enables or disables one: it's under
 // ProcedureAdminPrefix, the procedures only a machine's owner and admins may call, which
-// userd checks by the caller's role.
+// userd checks by the caller's role. Both are end-to-end encrypted: list returns the apps as
+// encrypted JSON, and set takes CapabilitiesSetArgs and returns the apps the same way.
 const (
 	ProcedureCapabilitiesList = "com.deskconn.capabilities.list"
 	ProcedureCapabilitiesSet  = "com.deskconn.admin.capabilities.set"
 	// ProcedureCapabilitiesWatch sends the apps' list as a progressive result, again whenever
-	// it changes.
+	// it changes, each as encrypted JSON.
 	ProcedureCapabilitiesWatch = "com.deskconn.capabilities.watch"
 	// TopicCapabilitiesChanged is published on the local realm, with the apps' list, after
 	// an app is enabled or disabled.
@@ -163,7 +164,8 @@ const (
 // Manifest apps' UI is YAML that clients render, calling procedures other apps serve.
 // Owners and admins register them, with their files as JSON {"<path>": "<yaml>"}, and
 // clients get an enabled one's app.yaml with screens and includes resolved, and its PNG
-// files, such as icons, one at a time.
+// files, such as icons, one at a time. Register and unregister are end-to-end encrypted: they
+// take ManifestRegisterArgs and ManifestUnregisterArgs, and register returns the app's id.
 const (
 	ProcedureManifestRegister   = "com.deskconn.admin.manifest.register"
 	ProcedureManifestUnregister = "com.deskconn.admin.manifest.unregister"
