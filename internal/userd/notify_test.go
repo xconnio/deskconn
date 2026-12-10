@@ -22,7 +22,7 @@ func TestNotificationsNeedADisplay(t *testing.T) {
 
 func TestNotificationsSentToTheMachine(t *testing.T) {
 	callee, caller := setupRouterAndConnectSessions(t)
-	require.NoError(t, userd.NewDeskconn(false, t.TempDir()).Register(callee))
+	require.NoError(t, enabledDeskconn(t.TempDir()).Register(callee))
 	payload, err := json.Marshal(common.NotifyArgs{Title: "Claude", Body: "Task done"})
 	require.NoError(t, err)
 

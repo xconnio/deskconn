@@ -447,6 +447,9 @@ func ValidateIPv4Source(pkt []byte, expected net.IP) bool {
 // ProxyVPNStartHandler arms "desk vpn serve". There's no helper to hand over on Windows.
 func ProxyVPNStartHandler(d *Deskconn) xconn.InvocationHandler {
 	return func(context.Context, *xconn.Invocation) *xconn.Result {
+		if err := d.capabilities.check(vpnFeatureID); err != nil {
+			return xconn.NewResultError(common.ErrNotAuthorized, err.Error())
+		}
 		d.vpn.mu.Lock()
 		defer d.vpn.mu.Unlock()
 		if d.vpn.closed {

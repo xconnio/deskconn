@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -441,6 +442,23 @@ func registerLocalProcedures(session *xconn.Session, deskconnApis *userd.Deskcon
 		common.ProcedureConnectedMachines: func(_ context.Context, _ *xconn.Invocation) *xconn.Result {
 			return xconn.NewResult(clientSessions.MachineSessions())
 		},
+		common.ProcedureFeaturesList: func(_ context.Context, _ *xconn.Invocation) *xconn.Result {
+			return featuresResult(deskconnApis)
+		},
+		common.ProcedureFeaturesSet: func(_ context.Context, inv *xconn.Invocation) *xconn.Result {
+			data, err := inv.ArgBytes(0)
+			if err != nil {
+				return xconn.NewResultError(common.ErrInvalidArgument, err.Error())
+			}
+			var states map[string]bool
+			if err := json.Unmarshal(data, &states); err != nil {
+				return xconn.NewResultError(common.ErrInvalidArgument, err.Error())
+			}
+			if err := deskconnApis.SetFeatures(states); err != nil {
+				return xconn.NewResultError(common.ErrInvalidArgument, err.Error())
+			}
+			return featuresResult(deskconnApis)
+		},
 	}
 
 	if xconnd.CanServeLocalFilePaths(cfgDirectory) {
@@ -453,6 +471,15 @@ func registerLocalProcedures(session *xconn.Session, deskconnApis *userd.Deskcon
 		}
 	}
 	return nil
+}
+
+// featuresResult is ProcedureFeaturesList's result: deskconnApis's features, as JSON.
+func featuresResult(deskconnApis *userd.Deskconn) *xconn.Result {
+	data, err := json.Marshal(deskconnApis.Features())
+	if err != nil {
+		return xconn.NewResultError(common.ErrOperationFailed, err.Error())
+	}
+	return xconn.NewResult(data)
 }
 
 // parseDisconnect reads ProcedureDisconnect's kwargs: {"realm": "..."} to disconnect one

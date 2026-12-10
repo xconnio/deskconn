@@ -65,7 +65,7 @@ func terminalDaemon(t *testing.T) (*userd.Deskconn, string) {
 		}, terminalWait, 50*time.Millisecond, "every worker ends")
 		_ = os.RemoveAll(cfg)
 	})
-	return userd.NewDeskconn(false, cfg), cfg
+	return enabledDeskconn(cfg), cfg
 }
 
 // openTerminal makes req of d as caller over an in-memory stream.
@@ -195,7 +195,7 @@ func TestTerminalSessionSurvivesDaemonRestart(t *testing.T) {
 	require.NoError(t, ts.SendInput([]byte("sleep 2; echo long-command-finished\n")))
 	ts.Close()
 
-	restarted := userd.NewDeskconn(false, cfg)
+	restarted := enabledDeskconn(cfg)
 	sessions := listTerminals(t, restarted, terminalOwner)
 	require.Len(t, sessions, 1)
 	require.Equal(t, reply.Session, sessions[0].ID)

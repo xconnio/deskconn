@@ -12,7 +12,6 @@ import (
 
 	"github.com/xconnio/deskconn/internal/common"
 	"github.com/xconnio/deskconn/internal/deskconn"
-	"github.com/xconnio/deskconn/internal/userd"
 	"github.com/xconnio/xconn/bindings/go"
 	webrtc "github.com/xconnio/xconn/bindings/go/webrtc"
 )
@@ -40,7 +39,7 @@ func newP2PTestPeerConnection(t *testing.T) common.StreamSession {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = signaling.Close() })
 	provider := webrtc.NewWebRTCHandler()
-	backend := userd.NewDeskconn(false, t.TempDir())
+	backend := enabledDeskconn(t.TempDir())
 	require.NoError(t, backend.Register(signaling))
 	t.Cleanup(func() { backend.CloseStreams() })
 	require.NoError(t, provider.SetupContext(t.Context(), &webrtc.ProviderConfig{

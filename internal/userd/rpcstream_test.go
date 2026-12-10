@@ -28,7 +28,7 @@ func newRPCFeatureSession(t *testing.T) (*xconn.Session, *userd.Deskconn) {
 	host, err := xconn.ConnectInMemory(router, "streams")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = host.Close() })
-	backend := userd.NewDeskconn(false, t.TempDir())
+	backend := enabledDeskconn(t.TempDir())
 	require.NoError(t, backend.Register(host))
 	t.Cleanup(func() { backend.CloseStreams() })
 	caller, err := xconn.ConnectInMemory(router, "streams")
@@ -100,7 +100,7 @@ func newBridgedMachine(t *testing.T) (func(authID string) *xconn.Session, *userd
 	host, err := xconn.ConnectInMemory(appRouter, common.LocalRealm)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = host.Close() })
-	backend := userd.NewDeskconn(false, dir)
+	backend := enabledDeskconn(dir)
 	require.NoError(t, backend.Register(host))
 	t.Cleanup(func() { backend.CloseStreams() })
 

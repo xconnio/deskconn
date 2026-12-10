@@ -23,6 +23,10 @@ type vpnChannelPairs struct {
 // HandleDatagramChannel pairs VPN channels belonging to the same authenticated
 // WebRTC connection.
 func (d *Deskconn) HandleDatagramChannel(connectionID string, ch *xconn.WebRTCDataChannel) {
+	if !d.capabilities.enabled(vpnFeatureID) {
+		_ = ch.Close()
+		return
+	}
 	switch ch.Label() {
 	case common.VPNControlChannelLabel, common.VPNDataChannelLabel:
 		if connectionID != "" {

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/alecthomas/kingpin/v2"
+	"golang.org/x/term"
 )
 
 type selfCommands struct {
@@ -131,7 +132,25 @@ func updateApp() error {
 	}
 
 	fmt.Printf("Updated desk from version %s to %s.\n", version, updateResp.LatestVersion)
+	setupIfNeeded()
 	return nil
+}
+
+// setupIfNeeded has the updated desk ask what this machine serves, on a terminal, if no one
+// chose yet: an update can bring apps and features that start off.
+func setupIfNeeded() {
+	if !term.IsTerminal(int(os.Stdin.Fd())) { // #nosec
+		return
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		return
+	}
+	cmd := exec.Command(executable, "setup", "--if-needed") // nolint: gosec
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		fmt.Fprintf(os.Stderr, "Run desk setup to choose what this machine serves.\n")
+	}
 }
 
 // restartUserd restarts the deskconn service so it runs the updated binary. On macOS it's

@@ -78,14 +78,9 @@ func NewDeskconn(desktopEnvironment bool, cfgDirectory string) *Deskconn {
 
 func (d *Deskconn) Register(session *xconn.Session) error {
 	handlers := map[string]xconn.InvocationHandler{
-		common.ProcedurePortForwardStream:  d.streamHandler(common.FSOpPortForward, false),
-		common.ProcedurePortReverseStream:  d.streamHandler(common.FSOpPortReverse, false),
-		common.ProcedureAgentForwardStream: d.streamHandler(common.FSOpAgentForward, false),
-		common.ProcedureLogsStream:         d.streamHandler(common.FSOpLogs, false),
 		common.ProcedureKeyExchange:        d.handleKeyExchange,
 		common.ProcedureMachineInfo:        d.handleMachineInfo,
 		common.ProcedureMachineIsDesktop:   d.handleMachineIsDesktop,
-		common.ProcedureNotify:             d.handleNotify,
 		common.ProcedureCapabilitiesList:   d.handleCapabilitiesList,
 		common.ProcedureCapabilitiesSet:    d.handleCapabilitiesSet,
 		common.ProcedureCapabilitiesWatch:  d.handleCapabilitiesWatch,
@@ -96,9 +91,6 @@ func (d *Deskconn) Register(session *xconn.Session) error {
 		common.ProcedureAppRegister:        d.handleAppRegister,
 		common.ProcedureSettingsList:       d.settings.handleList,
 		common.ProcedureSettingsSave:       d.settings.handleSave,
-		common.ProcedureShareOpen:          d.handleShareOpen,
-		common.ProcedureShareAdd:           d.handleShareAdd,
-		common.ProcedureShareRemove:        d.handleShareRemove,
 		common.ProcedurePing: func(_ context.Context, _ *xconn.Invocation) *xconn.Result {
 			return xconn.NewResult()
 		},
@@ -121,7 +113,7 @@ func (d *Deskconn) Register(session *xconn.Session) error {
 		log.Debugf("Registered procedure %s", uri)
 	}
 
-	// Each app's procedures, registered while that app is enabled (see Deskconn.apps).
+	// Each app's and feature's procedures, registered while it's enabled (see Deskconn.apps).
 	if err := d.capabilities.register(session); err != nil {
 		return err
 	}

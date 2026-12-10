@@ -18,7 +18,6 @@ import (
 
 	"github.com/xconnio/deskconn/internal/common"
 	"github.com/xconnio/deskconn/internal/deskconn"
-	"github.com/xconnio/deskconn/internal/userd"
 )
 
 func createTerminal() common.TerminalControlMsg {
@@ -115,7 +114,7 @@ func TestScenarioDaemonRestartWhileCommandRuns(t *testing.T) {
 	c.typeKeys(t, "echo started-$((1+1)); sleep 2; echo finished-$((2+3))\n")
 	c.waitFor(t, `started-2\r\n`)
 	c.mu.Lock()
-	c.daemon = userd.NewDeskconn(false, cfg)
+	c.daemon = enabledDeskconn(cfg)
 	c.mu.Unlock()
 	c.dropConnections()
 	c.waitReattached(t)
@@ -197,7 +196,7 @@ func TestScenarioWorkerFailureEndsTheSession(t *testing.T) {
 
 	// The detached session's record is left behind, as after a reboot: a restarted daemon
 	// finds no session, and attaching creates none.
-	restarted := userd.NewDeskconn(false, cfg)
+	restarted := enabledDeskconn(cfg)
 	require.Empty(t, listTerminals(t, restarted, terminalOwner))
 	_, _, err = openTerminal(t, restarted, terminalOwner,
 		common.TerminalControlMsg{Op: common.TerminalOpAttach, Session: detached.Session})

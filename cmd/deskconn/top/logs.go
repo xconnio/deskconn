@@ -171,6 +171,10 @@ func (v *topLogsView) handle(m *Model, msg tea.Msg) (tea.Cmd, bool) {
 		}
 		if msg.err != nil && !errors.Is(msg.err, context.Canceled) {
 			v.err = msg.err
+			if strings.Contains(msg.err.Error(), common.ErrNoSuchProcedure) {
+				v.err = errors.New("logs are disabled on " + v.target.name + ": enable them with desk app enable " +
+					v.target.name + " logs")
+			}
 			if strings.Contains(strings.ToLower(msg.err.Error()), "auth") {
 				m.closeView(v)
 				return m.flashErrorf("Logs of %s: %v", v.target.name, msg.err), true

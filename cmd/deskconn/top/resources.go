@@ -58,6 +58,7 @@ type topResourcesView struct {
 	info        *common.MachineInfo
 	procs       []topProcess
 	procsLoaded bool
+	procsOff    bool
 	err         error // the last update's
 
 	// pending is how many calls of the update under way are still to come back, and
@@ -83,7 +84,10 @@ type (
 		id    int
 		info  *common.MachineInfo
 		procs []topProcess // with info nil
-		err   error
+		// procsOff is set, with info nil, when the machine doesn't list processes: its
+		// Resource Monitor is disabled.
+		procsOff bool
+		err      error
 	}
 	topResourcesTickMsg struct{ id int }
 	topSignalMsg        struct {
@@ -133,6 +137,9 @@ func (v *topResourcesView) fetch(m *Model) tea.Cmd {
 	procs := func() tea.Msg {
 		procs := []topProcess{}
 		err := m.remote.Call(realm, common.ProcedureProcessList, nil, &procs)
+		if err != nil && strings.Contains(err.Error(), common.ErrNoSuchProcedure) {
+			return topResourcesMsg{id: id, procsOff: true}
+		}
 		return topResourcesMsg{id: id, procs: procs, err: err}
 	}
 	return tea.Batch(info, procs)
@@ -160,7 +167,7 @@ func (v *topResourcesView) handle(m *Model, msg tea.Msg) (tea.Cmd, bool) {
 			v.cpuHistory = pushHistory(v.cpuHistory, averageCPU(msg.info.CPUUsages))
 			v.netHistory = pushHistory(v.netHistory, networkRate(msg.info))
 		default:
-			v.procs, v.procsLoaded = msg.procs, true
+			v.procs, v.procsLoaded, v.procsOff = msg.procs, true, msg.procsOff
 		}
 		if v.pending > 0 {
 			return nil, true
@@ -353,6 +360,11 @@ func (v *topResourcesView) body(m *Model, width, height int) []string {
 		lines = append(lines, m.styles.bad.Render(fit(fmt.Sprintf("Lost %s: %v. Retrying…", v.target.name, v.err), width)))
 	} else {
 		lines = append(lines, "")
+	}
+
+	if v.procsOff {
+		return append(lines, m.styles.dim.Render(fit(fmt.Sprintf("No processes: Resource Monitor is disabled on %s "+
+			"(desk app enable %s resource-monitor).", v.target.name, v.target.name), width)))
 	}
 
 	columns := []topColumn{

@@ -6,7 +6,9 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strings"
 
+	"github.com/xconnio/deskconn/internal/common"
 	"github.com/xconnio/deskconn/internal/deskconn"
 )
 
@@ -72,6 +74,15 @@ func exitOnErr(err error) {
 	status, report := exitStatus(err)
 	if report {
 		fmt.Fprintln(os.Stderr, err)
+		if strings.Contains(err.Error(), common.ErrNoSuchProcedure) {
+			fmt.Fprintln(os.Stderr, disabledHint)
+		}
 	}
 	os.Exit(status)
 }
+
+// disabledHint explains a call to a procedure the machine doesn't serve: most often, the app
+// or feature it belongs to is off there, as everything is until enabled.
+const disabledHint = "The machine doesn't serve this: the app or feature it needs is disabled there (see " +
+	"`desk app ls <machine>`), or it runs an older deskconn. Enable it with `desk setup` on that machine, " +
+	"or as its owner or admin with `desk app enable <machine> <id>`."

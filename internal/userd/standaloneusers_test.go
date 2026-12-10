@@ -48,7 +48,7 @@ func startStandaloneServer(t *testing.T, dbPath string, fixed ...userd.Standalon
 	t.Cleanup(router.Close)
 	local, err := xconn.ConnectInMemory(router, common.StandaloneRealm)
 	require.NoError(t, err)
-	d := userd.NewDeskconn(false, t.TempDir())
+	d := enabledDeskconn(t.TempDir())
 	d.ServeStandaloneUsers(users)
 	require.NoError(t, d.Register(local))
 

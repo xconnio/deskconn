@@ -444,6 +444,13 @@ func (d *Deskconn) handleManifestRegister(_ context.Context, inv *xconn.Invocati
 		return xconn.NewResultError(common.ErrOperationFailed, err.Error())
 	}
 	c.manifests[m.app.ID] = m
+	// Registering an app is asking for it: it's enabled, unless it was disabled before.
+	if _, ok := c.states[m.app.ID]; !ok {
+		c.states[m.app.ID] = true
+		if err := c.save(); err != nil {
+			return xconn.NewResultError(common.ErrOperationFailed, err.Error())
+		}
+	}
 	c.publish()
 	log.Printf("Registered manifest app %s", m.app.ID)
 	return encryptResult(enc, m.app.ID)

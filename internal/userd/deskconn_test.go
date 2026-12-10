@@ -94,7 +94,7 @@ func TestMachineIsDesktopFalseOnServer(t *testing.T) {
 func TestEncryptedProceduresRequireKeyExchange(t *testing.T) {
 	callee, caller := setupRouterAndConnectSessions(t)
 
-	d := userd.NewDeskconn(false, t.TempDir())
+	d := enabledDeskconn(t.TempDir())
 	require.NoError(t, d.Register(callee))
 
 	for _, procedure := range []string{
@@ -113,7 +113,7 @@ func TestEncryptedProceduresRequireKeyExchange(t *testing.T) {
 func TestEncryptedProcedures(t *testing.T) {
 	callee, caller := setupRouterAndConnectSessions(t)
 
-	d := userd.NewDeskconn(false, t.TempDir())
+	d := enabledDeskconn(t.TempDir())
 	require.NoError(t, d.Register(callee))
 
 	enc, err := common.ClientKeyExchange(caller)
