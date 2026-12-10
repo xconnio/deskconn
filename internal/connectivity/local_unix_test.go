@@ -35,3 +35,16 @@ func TestAppLayerSocketIsPrivate(t *testing.T) {
 	require.NoError(t, err, "the owner still connects")
 	_ = connected.Close()
 }
+
+// TestCanServeLocalFilePaths checks path requests are served from a directory only the
+// daemon's user can enter, whoever that user is, root included.
+func TestCanServeLocalFilePaths(t *testing.T) {
+	directory := t.TempDir()
+	require.NoError(t, os.Chmod(directory, 0o700))
+	require.True(t, app.CanServeLocalFilePaths(directory))
+
+	require.NoError(t, os.Chmod(directory, 0o750))
+	require.False(t, app.CanServeLocalFilePaths(directory), "a directory others can enter")
+
+	require.False(t, app.CanServeLocalFilePaths(filepath.Join(directory, "missing")))
+}
