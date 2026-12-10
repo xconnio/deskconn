@@ -50,6 +50,18 @@ func TestReadFileEncrypted(t *testing.T) {
 	}
 }
 
+// Unlike in memory, a WebRTC connection caps each message (1 MiB by default).
+func TestReadFileLargeOverWebRTC(t *testing.T) {
+	session := newP2PTestPeerConnection(t).(*xconn.WebRTCSession).Session
+
+	path := filepath.Join(t.TempDir(), "large.bin")
+	payload := bytes.Repeat([]byte("0123456789abcdef"), 4*1024*1024/16+3)
+	require.NoError(t, os.WriteFile(path, payload, 0600))
+	data, err := deskconn.ReadFile(session, path)
+	require.NoError(t, err)
+	require.True(t, bytes.Equal(payload, data))
+}
+
 func TestReadFileMissingKeepsPathOutOfError(t *testing.T) {
 	caller := connectFileCatSessions(t)
 
