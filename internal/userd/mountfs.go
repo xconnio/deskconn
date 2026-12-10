@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -411,7 +412,13 @@ func fsResolve(homeDir, path string) (string, error) {
 	if err != nil {
 		return "", syscall.EINVAL
 	}
-	return filepath.Rel(homeDir, resolved)
+	// The mount serves home alone: unlike the other operations, an absolute path outside it
+	// is refused.
+	name, err := filepath.Rel(homeDir, resolved)
+	if err != nil || name == ".." || strings.HasPrefix(name, ".."+string(os.PathSeparator)) {
+		return "", syscall.EACCES
+	}
+	return name, nil
 }
 
 func fsStatResponse(info os.FileInfo, err error) (*common.MountResponse, error) {

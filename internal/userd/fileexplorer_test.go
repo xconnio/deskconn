@@ -193,7 +193,7 @@ func TestFileBrowserRenameEmptyPath(t *testing.T) {
 
 func TestFileBrowserRenamePathEscapesHome(t *testing.T) {
 	fb := userd.NewFileBrowser()
-	err := fb.Rename("/etc/hosts", "/etc/hosts2")
+	err := fb.Rename("../../etc/hosts", "../../etc/hosts2")
 	require.ErrorContains(t, err, "relative path escapes home directory")
 }
 
@@ -239,7 +239,7 @@ func TestFileBrowserDeleteEmptyPath(t *testing.T) {
 
 func TestFileBrowserDeletePathEscapesHome(t *testing.T) {
 	fb := userd.NewFileBrowser()
-	err := fb.Delete("/etc/hosts")
+	err := fb.Delete("../../etc/hosts")
 	require.ErrorContains(t, err, "relative path escapes home directory")
 }
 
@@ -287,7 +287,7 @@ func TestFileBrowserCopyEmptyPath(t *testing.T) {
 
 func TestFileBrowserCopyPathEscapesHome(t *testing.T) {
 	fb := userd.NewFileBrowser()
-	err := fb.Copy("/etc/hosts", "/etc/hosts2")
+	err := fb.Copy("../../etc/hosts", "../../etc/hosts2")
 	require.ErrorContains(t, err, "relative path escapes home directory")
 }
 
@@ -370,7 +370,7 @@ func TestFileBrowserEditEmptyPath(t *testing.T) {
 
 func TestFileBrowserEditPathEscapesHome(t *testing.T) {
 	fb := userd.NewFileBrowser()
-	err := fb.Edit("/etc/hosts", "")
+	err := fb.Edit("../../etc/hosts", "")
 	require.ErrorContains(t, err, "relative path escapes home directory")
 }
 
@@ -434,4 +434,26 @@ func TestBuildEditPatchNoChanges(t *testing.T) {
 	got, err := os.ReadFile(path)
 	require.NoError(t, err)
 	require.Equal(t, content, got)
+}
+
+// TestFileBrowserOperationsOutsideHome checks absolute paths outside home are operated on, as
+// uploads and reads already allow.
+func TestFileBrowserOperationsOutsideHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	outside := t.TempDir()
+	fb := userd.NewFileBrowser()
+
+	source := filepath.Join(outside, "a.txt")
+	require.NoError(t, os.WriteFile(source, []byte("a"), 0o600))
+	copied := filepath.Join(outside, "b.txt")
+	require.NoError(t, fb.Copy(source, copied))
+	require.FileExists(t, copied)
+
+	renamed := filepath.Join(outside, "c.txt")
+	require.NoError(t, fb.Rename(copied, renamed))
+	require.FileExists(t, renamed)
+
+	require.NoError(t, fb.Delete(renamed))
+	require.NoFileExists(t, renamed)
 }
