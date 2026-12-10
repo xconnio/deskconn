@@ -5,6 +5,7 @@ package connectivity
 import (
 	"context"
 	"os"
+	"syscall"
 
 	api "github.com/xconnio/xconn/bindings/go"
 )
@@ -32,11 +33,18 @@ func secureLocalEndpoint(file *os.File) error {
 	return file.Chmod(0600)
 }
 
-// CanServeLocalFilePaths permits path requests on an unprivileged daemon's private socket.
+// CanServeLocalFilePaths permits path requests on the daemon's private socket: one in a
+// directory that is the daemon's user's own and closed to everyone else, so only that user,
+// root included, can make them. A setuid daemon, whose callers may have less privilege than it
+// has, is refused.
 func CanServeLocalFilePaths(directory string) bool {
-	if os.Geteuid() <= 0 || os.Getuid() != os.Geteuid() {
+	if os.Getuid() != os.Geteuid() {
 		return false
 	}
 	info, err := os.Stat(directory)
-	return err == nil && info.Mode().Perm()&0o077 == 0
+	if err != nil || info.Mode().Perm()&0o077 != 0 {
+		return false
+	}
+	owner, ok := info.Sys().(*syscall.Stat_t)
+	return ok && int(owner.Uid) == os.Geteuid()
 }
