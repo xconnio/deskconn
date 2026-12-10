@@ -37,6 +37,7 @@ type fakeRemote struct {
 	results map[string]any           // what Call returns, by procedure
 	hold    map[string]chan struct{} // Call of these procedures waits until it's closed
 	err     error                    // what Call and Ping fail with, if set
+	errs    map[string]error         // what Call fails with, by procedure
 	calls   []string                 // the procedures Call was called with, each with its args as JSON
 
 	logLines  chan string // what Logs writes, a chunk at a time; closing it ends the log
@@ -72,6 +73,9 @@ func (f *fakeRemote) Call(_, procedure string, args, result any) error {
 	f.calls = append(f.calls, procedure+" "+string(encoded))
 	if f.err != nil {
 		return f.err
+	}
+	if err := f.errs[procedure]; err != nil {
+		return err
 	}
 	data, err := json.Marshal(f.results[procedure])
 	if err != nil {
@@ -542,6 +546,22 @@ func TestTopResourcesAsTheyCome(t *testing.T) {
 	require.NotContains(t, screen, "Getting the processes…")
 }
 
+// A machine whose Resource Monitor is off still shows its resources, and says why there are
+// no processes.
+func TestTopResourcesWithoutProcesses(t *testing.T) {
+	d := newDriver(t)
+	d.remote.set(func(f *fakeRemote) {
+		f.results = resources()
+		f.errs = map[string]error{common.ProcedureProcessList: errors.New(common.ErrNoSuchProcedure)}
+	})
+	d.press("G", keyEnter)
+	screen := d.screen()
+	require.Contains(t, screen, "Test CPU (2 cores, 4 threads)")
+	require.Contains(t, screen, "No processes: Resource Monitor is disabled on lab")
+	require.NotContains(t, screen, "Lost lab")
+	require.NotContains(t, screen, "Getting the processes…")
+}
+
 func TestTopLogs(t *testing.T) {
 	d := newDriver(t)
 	d.press("G", "l")
@@ -584,4 +604,14 @@ func TestTopLogs(t *testing.T) {
 	close(d.remote.logLines)
 	d.settle()
 	require.Contains(t, d.screen(), "The log ended: no such file. Press r to start it again.")
+}
+
+// A machine whose logs feature is off says so, and how to turn it on.
+func TestTopLogsDisabled(t *testing.T) {
+	d := newDriver(t)
+	d.remote.set(func(f *fakeRemote) { f.logErr = errors.New(common.ErrNoSuchProcedure) })
+	close(d.remote.logLines)
+	d.press("G", "l")
+	d.settle()
+	require.Contains(t, d.screen(), "logs are disabled on lab: enable them with desk app enable lab logs")
 }

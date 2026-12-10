@@ -20,14 +20,20 @@ import (
 	"github.com/xconnio/xconn/bindings/go/protocol"
 )
 
-// app is one app of the web frontend. userd's own apps (see Deskconn.apps) come with
+// app is one app or feature the machine serves. userd's own (see Deskconn.apps) come with
 // their procedures: a procedure stays registered while any enabled app needs it. Apps
 // served by other processes register themselves with ProcedureAppRegister, are listed
 // while that process is connected, and follow TopicCapabilitiesChanged to stop serving
-// while disabled.
+// while disabled. Every app and feature is disabled until it's enabled: by desk setup on the
+// machine itself (see SetFeatures), or by an owner or admin.
 type app struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// Kind is appKind, an app the frontend shows in its launcher, or featureKind, something
+	// the machine serves that clients use without an app of its own (port forwarding, say).
+	Kind string `json:"kind,omitempty"`
+	// Description says in a line what enabling it lets clients do, for desk setup.
+	Description string `json:"description,omitempty"`
 	// Icon is what clients show the app with: an https:// URL; a path ending in .png, one of
 	// the app's PNG files, which clients fetch with ProcedureManifestFile; or anything else,
 	// an icon name clients may know (see common.ManifestIcons). Only manifest apps have one:
@@ -39,20 +45,25 @@ type app struct {
 	KeyExchange string `json:"key_exchange,omitempty"`
 	// Requires are the apps this one can't work without: disabling one of them disables
 	// this app too, and this app can only be enabled while they all are.
-	Requires []string `json:"requires,omitempty"`
-	// DefaultOff apps stay disabled until an owner or admin enables them.
-	DefaultOff bool                               `json:"default_off,omitempty"`
+	Requires   []string                           `json:"requires,omitempty"`
 	Procedures map[string]xconn.InvocationHandler `json:"-"`
 }
 
-// These apps also gate streams (WebRTC and QUIC), which aren't procedures: terminalAppID
-// shells, filesAppID file transfers.
+// An app's kinds (see app.Kind).
+const (
+	appKind     = "app"
+	featureKind = "feature"
+)
+
+// These apps and features also gate what isn't a procedure: terminalAppID shells over
+// WebRTC and QUIC, filesAppID file transfers, vpnFeatureID VPN datagram channels.
 const (
 	terminalAppID = "terminal"
 	filesAppID    = "files"
+	vpnFeatureID  = "vpn"
 )
 
-// apps is userd's own apps, in the order the frontend shows them.
+// apps is userd's own apps, in the order the frontend shows them, then its features.
 func (d *Deskconn) apps() []*app {
 	apps := []*app{
 		{ID: filesAppID, Name: "Files", Procedures: map[string]xconn.InvocationHandler{
@@ -68,19 +79,20 @@ func (d *Deskconn) apps() []*app {
 			common.ProcedureFileThumbnails:  d.handleFileThumbnails,
 			common.ProcedureFileCat:         d.handleFileCat,
 			common.ProcedureMountFS:         d.handleMountFS,
-		}},
+		}, Description: "Browse, copy, edit and mount files (desk file)"},
 		{ID: terminalAppID, Name: "Terminal", Procedures: map[string]xconn.InvocationHandler{
 			common.ProcedureShellIsBusy:    d.handleShellIsBusy,
 			common.ProcedureShellStream:    d.streamHandler(common.FSOpShell, false),
 			common.ProcedureTerminalStream: d.streamHandler(common.FSOpTerminal, false),
-		}},
+		}, Description: "Open shells and terminals that outlive their connection (desk shell)"},
 		{ID: "resource-monitor", Name: "Resource Monitor", Procedures: map[string]xconn.InvocationHandler{
 			common.ProcedureProcessList:   d.handleProcessList,
 			common.ProcedureProcessSignal: d.handleProcessSignal,
 			common.ProcedureAppList:       d.handleAppList,
 			common.ProcedureAppIcon:       d.handleAppIcon,
-		}},
+		}, Description: "See and signal processes, and list installed apps"},
 		{ID: "text-editor", Name: "Text Editor", Requires: []string{filesAppID},
+			Description: "Edit text files and see their git changes",
 			Procedures: map[string]xconn.InvocationHandler{
 				common.ProcedureFileBrowse:  d.handleFileBrowse,
 				common.ProcedureFileCat:     d.handleFileCat,
@@ -89,11 +101,43 @@ func (d *Deskconn) apps() []*app {
 				common.ProcedureGitOriginal: d.handleGitOriginal,
 			}},
 	}
-	return append(apps, d.agentApps()...)
+	apps = append(apps, d.agentApps()...)
+	return append(apps,
+		&app{ID: "ports", Name: "Port Forwarding", Kind: featureKind,
+			Description: "Forward ports to and from this machine (desk port)",
+			Procedures: map[string]xconn.InvocationHandler{
+				common.ProcedurePortForwardStream: d.streamHandler(common.FSOpPortForward, false),
+				common.ProcedurePortReverseStream: d.streamHandler(common.FSOpPortReverse, false),
+			}},
+		&app{ID: "ssh-agent", Name: "SSH Agent Forwarding", Kind: featureKind, Requires: []string{terminalAppID},
+			Description: "Use the caller's SSH agent in shells here (desk shell --agent-forward)",
+			Procedures: map[string]xconn.InvocationHandler{
+				common.ProcedureAgentForwardStream: d.streamHandler(common.FSOpAgentForward, false),
+			}},
+		&app{ID: "logs", Name: "Logs", Kind: featureKind,
+			Description: "Stream this machine's deskconn logs (desk machine logs)",
+			Procedures: map[string]xconn.InvocationHandler{
+				common.ProcedureLogsStream: d.streamHandler(common.FSOpLogs, false),
+			}},
+		&app{ID: "notify", Name: "Notifications", Kind: featureKind,
+			Description: "Show notifications sent to this machine (desk notify)",
+			Procedures: map[string]xconn.InvocationHandler{
+				common.ProcedureNotify: d.handleNotify,
+			}},
+		&app{ID: "share", Name: "Sharing", Kind: featureKind,
+			Description: "Share files, folders and secrets by link (desk share)",
+			Procedures: map[string]xconn.InvocationHandler{
+				common.ProcedureShareOpen:   d.handleShareOpen,
+				common.ProcedureShareAdd:    d.handleShareAdd,
+				common.ProcedureShareRemove: d.handleShareRemove,
+			}},
+		&app{ID: vpnFeatureID, Name: "VPN Exit Node", Kind: featureKind,
+			Description: "Let other machines route their traffic through this one (desk vpn serve)"},
+	)
 }
 
-// capabilities tracks which apps the machine's owner/admin has enabled (persisted to
-// capabilities.json) and keeps the enabled own apps' procedures registered on session.
+// capabilities tracks which apps are enabled (persisted to capabilities.json) and keeps the
+// enabled own apps' procedures registered on session.
 type capabilities struct {
 	sync.Mutex
 	own []*app
@@ -104,13 +148,23 @@ type capabilities struct {
 	manifests     map[string]*manifestApp
 	manifestsPath string
 	// states are the apps' enabled states that were set, by id. Apps without one are
-	// enabled unless DefaultOff.
+	// disabled.
 	states  map[string]bool
 	path    string
 	session *xconn.Session
 	regs    map[string]xconn.RegisterResponse
 	// changed is closed, and replaced, whenever the apps' list changes, waking watchers.
 	changed chan struct{}
+
+	// configured is whether anyone chose what to enable yet (desk setup, or an owner or
+	// admin), so desk can suggest desk setup until then.
+	configured bool
+}
+
+// capabilitiesFile is capabilities.json.
+type capabilitiesFile struct {
+	Configured bool            `json:"configured"`
+	Enabled    map[string]bool `json:"enabled"`
 }
 
 func newCapabilities(own []*app, cfgDirectory string) *capabilities {
@@ -133,8 +187,14 @@ func newCapabilities(own []*app, cfgDirectory string) *capabilities {
 		}
 		return c
 	}
-	if err := json.Unmarshal(data, &c.states); err != nil {
+	var file capabilitiesFile
+	if err := json.Unmarshal(data, &file); err != nil {
 		log.Printf("capabilities: failed to parse %s: %v", c.path, err)
+		return c
+	}
+	c.configured = file.Configured
+	if file.Enabled != nil {
+		c.states = file.Enabled
 	}
 	return c
 }
@@ -154,12 +214,7 @@ func (c *capabilities) apps() []*app {
 
 // isEnabled reports whether app id is enabled. c must be locked.
 func (c *capabilities) isEnabled(id string) bool {
-	if on, ok := c.states[id]; ok {
-		return on
-	}
-	apps := c.apps()
-	i := slices.IndexFunc(apps, func(a *app) bool { return a.ID == id })
-	return i < 0 || !apps[i].DefaultOff
+	return c.states[id]
 }
 
 // enabled reports whether app id is enabled. A nil capabilities enables everything.
@@ -182,7 +237,8 @@ func (c *capabilities) check(id string) error {
 }
 
 func disabledMessage(id string) string {
-	return fmt.Sprintf("%s is disabled on this machine, an owner or admin can enable it in the web app's settings", id)
+	return fmt.Sprintf("%s is disabled on this machine: enable it there with `desk setup`, or as its owner or "+
+		"admin with `desk app enable`", id)
 }
 
 // register starts registering the enabled own apps' procedures on session.
@@ -275,9 +331,16 @@ func (c *capabilities) list() []any {
 		if keyExchange == "" {
 			keyExchange = common.ProcedureKeyExchange
 		}
+		kind := a.Kind
+		if kind == "" {
+			kind = appKind
+		}
 		entry := map[string]any{
-			"id": a.ID, "name": a.Name, "enabled": c.isEnabled(a.ID), "key_exchange": keyExchange,
+			"id": a.ID, "name": a.Name, "kind": kind, "enabled": c.isEnabled(a.ID), "key_exchange": keyExchange,
 			"requires": append([]string{}, a.Requires...),
+		}
+		if a.Description != "" {
+			entry["description"] = a.Description
 		}
 		if _, ok := c.manifests[a.ID]; ok {
 			entry["manifest"] = true
@@ -411,19 +474,61 @@ func (d *Deskconn) handleCapabilitiesSet(_ context.Context, inv *xconn.Invocatio
 			}
 		}
 	}
-	if err := c.sync(); err != nil {
+	if err := c.apply(); err != nil {
 		return xconn.NewResultError(common.ErrOperationFailed, err.Error())
+	}
+	return encryptResult(enc, c.list())
+}
+
+// setMany sets the enabled states of the apps states names, all or none of them, and marks
+// the machine configured. Any app it doesn't name keeps its state. c must be locked.
+func (c *capabilities) setMany(states map[string]bool) error {
+	apps := c.apps()
+	byID := map[string]*app{}
+	for _, a := range apps {
+		byID[a.ID] = a
+	}
+	next := maps.Clone(c.states)
+	for id, enabled := range states {
+		if byID[id] == nil {
+			return fmt.Errorf("no app or feature %q on this machine", id)
+		}
+		next[id] = enabled
+	}
+	for _, id := range slices.Sorted(maps.Keys(next)) {
+		a := byID[id]
+		if a == nil || !next[id] {
+			continue
+		}
+		for _, required := range a.Requires {
+			if !next[required] {
+				return fmt.Errorf("%s requires %s, enable it too", id, required)
+			}
+		}
+	}
+	c.states = next
+	return c.apply()
+}
+
+// apply marks the machine configured, registers and unregisters procedures as the states say,
+// saves them and announces the change. c must be locked.
+func (c *capabilities) apply() error {
+	c.configured = true
+	if c.session != nil {
+		if err := c.sync(); err != nil {
+			return err
+		}
 	}
 	if err := c.save(); err != nil {
-		return xconn.NewResultError(common.ErrOperationFailed, err.Error())
+		return err
 	}
 	c.publish()
-	return encryptResult(enc, c.list())
+	return nil
 }
 
 // save writes the apps' enabled states to capabilities.json. c must be locked.
 func (c *capabilities) save() error {
-	data, err := json.MarshalIndent(c.states, "", "  ")
+	data, err := json.MarshalIndent(capabilitiesFile{Configured: c.configured, Enabled: c.states}, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -434,7 +539,36 @@ func (c *capabilities) save() error {
 // serving. c must be locked.
 func (c *capabilities) publish() {
 	c.notify()
+	if c.session == nil {
+		return
+	}
 	if resp := c.session.Publish(common.TopicCapabilitiesChanged).Args(c.list()).Send(); resp.Err != nil {
 		log.Printf("capabilities: failed to publish change: %v", resp.Err)
 	}
+}
+
+// Features is what SetFeatures sets: every app and feature, whether each is enabled, and
+// whether anyone chose what to enable yet.
+type Features struct {
+	Configured bool  `json:"configured"`
+	Apps       []any `json:"apps"`
+}
+
+// Features returns every app and feature, as capabilities.list does, and whether the machine
+// was set up.
+func (d *Deskconn) Features() Features {
+	c := d.capabilities
+	c.Lock()
+	defer c.Unlock()
+	return Features{Configured: c.configured, Apps: c.list()}
+}
+
+// SetFeatures enables and disables the apps and features states names, all or none of them
+// (an enabled one's requirements must be enabled too), and marks the machine set up. It's for
+// the machine's own user, through desk setup: the caller isn't checked.
+func (d *Deskconn) SetFeatures(states map[string]bool) error {
+	c := d.capabilities
+	c.Lock()
+	defer c.Unlock()
+	return c.setMany(states)
 }

@@ -20,14 +20,15 @@ their procedures over routed and direct connections.
 
    ```json
    [{"id": "pictures", "name": "Pictures", "key_exchange": "com.deskconn.media.key.exchange",
-     "requires": ["files"], "default_off": true}]
+     "requires": ["files"]}]
    ```
 
-   `requires` are apps this one can't work without (it's disabled with them), and a `default_off` app stays disabled
-   until an owner or admin enables it. Ids must be unique on the machine. The apps are listed until the app's session
-   leaves.
+   `requires` are apps this one can't work without (it's disabled with them). Like everything the machine serves, an
+   app stays disabled until it's enabled with `desk setup` on the machine or by an owner or admin. Ids must be unique
+   on the machine. The apps are listed until the app's session leaves.
 4. **Follow enabled apps.** Call `com.deskconn.capabilities.list` for every app's
-   `{"id", "name", "enabled", "key_exchange", "requires"}`. It's end-to-end encrypted with the daemon's own key exchange,
+   `{"id", "name", "kind", "enabled", "key_exchange", "requires"}`; `kind` is `app` for apps and `feature` for what
+   clients use without an app of its own (port forwarding, logs, VPN, ...), which the web app keeps out of its launcher. It's end-to-end encrypted with the daemon's own key exchange,
    `com.deskconn.key.exchange` (`appkit.ProcedureKeyExchange`). Subscribe to
    `com.deskconn.capabilities.on_change`, published with the same list whenever an app is enabled or
    disabled. Register an app's procedures while it's enabled and unregister them while it's disabled; keep the key

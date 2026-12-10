@@ -22,7 +22,9 @@ func Notify(cfgDirectory, machine, title, body string) error {
 	}
 	err = FileOp(context.Background(), realm, cfgDirectory, common.ProcedureNotify, payload)
 	if err != nil && strings.Contains(err.Error(), common.ErrNoSuchProcedure) {
-		return fmt.Errorf("%s doesn't show notifications yet: update it with desk self update", machine)
+		return fmt.Errorf("%s doesn't show notifications: enable notify there with desk setup, or as its "+
+			"owner or admin with desk app enable %s notify (an older deskconn there needs desk self update)",
+			machine, machine)
 	}
 	return err
 }

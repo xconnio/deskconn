@@ -29,6 +29,7 @@ func (d *Deskconn) agentApps() []*app {
 			continue
 		}
 		apps = append(apps, &app{ID: a.tool, Name: a.name, Requires: []string{terminalAppID},
+			Description: fmt.Sprintf("List and resume this machine's %s sessions (desk agent)", a.name),
 			Procedures: map[string]xconn.InvocationHandler{
 				a.list:     d.handleAgentSessionList(a.tool),
 				a.projects: d.handleAgentProjectList(a.tool),

@@ -128,3 +128,10 @@ Register-ScheduledTask -TaskName $ServiceName -Action $Action -Trigger $Trigger 
 Start-ScheduledTask -TaskName $ServiceName
 
 Write-Host "Scheduled task $ServiceName installed and started - deskconn will run in your session at logon!"
+
+# deskconn serves no apps or features until they're chosen: ask now.
+Write-Host ""
+& (Join-Path $BinDir 'deskconn.exe') setup --if-needed
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "Run 'deskconn setup' to choose what this machine serves."
+}

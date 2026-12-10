@@ -26,7 +26,7 @@ func connectFileCatSessions(t *testing.T) *xconn.Session {
 	callee, err := xconn.ConnectInMemory(r, "realm1")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = callee.Close() })
-	require.NoError(t, userd.NewDeskconn(false, t.TempDir()).Register(callee))
+	require.NoError(t, enabledDeskconn(t.TempDir()).Register(callee))
 
 	caller, err := xconn.ConnectInMemory(r, "realm1")
 	require.NoError(t, err)

@@ -37,6 +37,12 @@ const (
 	// {"all": true} to disconnect them all, but not both.
 	ProcedureDisconnect        = LocalProcedurePrefix + "disconnect"
 	ProcedureConnectedMachines = LocalProcedurePrefix + "connected_machines"
+	// ProcedureFeaturesList returns, as JSON, this machine's apps and features, whether each is
+	// enabled, and whether it was set up (see userd.Features). ProcedureFeaturesSet takes JSON,
+	// a map of app or feature id to whether to enable it, sets them all and returns the same as
+	// list. They're desk setup's: the machine's own user chooses what it serves.
+	ProcedureFeaturesList = LocalProcedurePrefix + "features.list"
+	ProcedureFeaturesSet  = LocalProcedurePrefix + "features.set"
 
 	LocalRealm = "local.deskconn"
 

@@ -398,7 +398,7 @@ func TestHandleFileEditRPC(t *testing.T) {
 	caller, err := xconn.ConnectInMemory(r, "realm1")
 	require.NoError(t, err)
 
-	d := userd.NewDeskconn(false, t.TempDir())
+	d := enabledDeskconn(t.TempDir())
 	require.NoError(t, d.Register(callee))
 
 	dir := tempDirInHome(t)

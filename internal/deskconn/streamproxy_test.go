@@ -64,7 +64,7 @@ func startStreamProxy(t *testing.T) (string, *userd.ClientSessions) {
 	host, err := xconn.ConnectInMemory(router, streamProxyTestRealm)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = host.Close() })
-	backend := userd.NewDeskconn(false, t.TempDir())
+	backend := enabledDeskconn(t.TempDir())
 	require.NoError(t, backend.Register(host))
 	t.Cleanup(func() { backend.CloseStreams() })
 	machineURL, certHash := listenQUIC(t, router, anyKeyAuthenticator{})

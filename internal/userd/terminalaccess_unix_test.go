@@ -112,7 +112,7 @@ func TestRevocationAppliesAfterRestart(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, access.Revoke(terminalOwner))
 
-	restarted := userd.NewDeskconn(false, cfg)
+	restarted := enabledDeskconn(cfg)
 	followedAccess(t, restarted, cfg)
 	require.Eventually(t, func() bool { return sessionsOnDisk(t, cfg) == 1 }, terminalWait, 50*time.Millisecond)
 	requireDenied(t, restarted, terminalOwner, createTerminal())

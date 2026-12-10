@@ -75,7 +75,7 @@ func serveOwnMachine(t *testing.T, dir string) *[]string {
 	require.NoError(t, err)
 	t.Cleanup(router.Close)
 	t.Cleanup(func() { _ = listener.Close(); _ = session.Close() })
-	backend := userd.NewDeskconn(false, t.TempDir())
+	backend := enabledDeskconn(t.TempDir())
 	require.NoError(t, backend.Register(session))
 	t.Cleanup(func() { backend.CloseStreams() })
 

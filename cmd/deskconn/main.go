@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/alecthomas/kingpin/v2"
@@ -50,6 +51,7 @@ func main() {
 	topCmds := registerTopCommands(app)
 	notifyCmds := registerNotifyCommands(app, cfgDirectory)
 	shareCmds := registerShareCommands(app)
+	setupCmd := registerSetupCommand(app)
 	terminalWorkerCmd := app.Command(userd.TerminalWorkerCommand,
 		"Run a persistent terminal session; the daemon starts these").Hidden()
 
@@ -104,7 +106,15 @@ func main() {
 		return
 	}
 
-	_ = dispatchMachineCommand(parsedCmd, machineCmds, cfgDirectory) ||
+	// Until this machine is set up, it serves nothing: say so, but not to the commands that
+	// set it up or run it.
+	if parsedCmd != setupCmd.cmd.FullCommand() && !serveCmds.isServeCommand(parsedCmd) &&
+		!strings.HasPrefix(parsedCmd, "self ") {
+		hintSetup(cfgDirectory)
+	}
+
+	_ = dispatchSetupCommand(parsedCmd, setupCmd, cfgDirectory) ||
+		dispatchMachineCommand(parsedCmd, machineCmds, cfgDirectory) ||
 		dispatchAuthCommand(parsedCmd, authCmds, cfgDirectory) ||
 		dispatchFileCommand(parsedCmd, fileCmds, cfgDirectory) ||
 		dispatchShellCommand(parsedCmd, shellCmds, cfgDirectory) ||

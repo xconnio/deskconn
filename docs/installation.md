@@ -42,6 +42,40 @@ On Linux, the daemon's logs are in the journal: `journalctl --user -u deskconn`.
 still send lookups to other adapters' resolvers too. `deskconn vpn serve` needs no prompt or driver: it runs inside the
 daemon, as a userspace NAT that carries TCP, UDP and ping.
 
+## Choosing what the machine serves
+
+A new machine serves no apps or features: each stays off until it's enabled. The installer runs `desk setup` at the
+end, which lists them all, ticked, for you to untick what this machine shouldn't serve (or run it yourself later,
+or after `desk self update`; once the machine is set up, it starts from what's enabled). Without a terminal, pass the
+choice: `desk setup --enable files,terminal,ports`, `--all` or `--none`. Until the machine is set up, `desk` reminds
+you on each command.
+
+| Id                 | Kind    | What enabling it lets clients do                                    |
+|--------------------|---------|---------------------------------------------------------------------|
+| `files`            | app     | Browse, copy, edit and mount files (`desk file`)                    |
+| `terminal`         | app     | Shells and persistent terminals (`desk shell`)                      |
+| `resource-monitor` | app     | See and signal processes, list installed apps                       |
+| `text-editor`      | app     | Edit text files and see their git changes (needs `files`)           |
+| `claude`, `codex`  | app     | List and resume agent sessions (needs `terminal`; listed if installed) |
+| `ports`            | feature | Port forwarding to and from the machine (`desk port`)               |
+| `ssh-agent`        | feature | SSH agent forwarding into shells (needs `terminal`)                 |
+| `logs`             | feature | Stream the daemon's logs (`desk machine logs`)                      |
+| `notify`           | feature | Show notifications sent to the machine (`desk notify`)              |
+| `share`            | feature | Share files, folders and secrets by link (`desk share`)             |
+| `vpn`              | feature | Serve as a VPN exit node (`desk vpn serve`)                         |
+
+While one is off, the daemon doesn't register its procedures at all. Apps other processes register, like
+deskconn-media's, start off too; a manifest app is enabled when it's registered. The machine's owner and admins can
+change them remotely as well, in the web app's settings or with `desk app`:
+
+```sh
+desk app disable office terminal notify files   # no shell, notifications or file browser
+desk app enable office --all                     # everything on
+desk app disable office --all                    # everything off
+```
+
+Disabling one disables what needs it too (Terminal takes SSH agent forwarding, Claude and Codex with it).
+
 ## Authentication
 
 All cloud connections use CryptoSign (Ed25519). `desk auth login` generates a
@@ -61,7 +95,7 @@ All credentials and configuration are stored under `~/.deskconn/`:
 | `config.yml`            | Machine list and aliases, and standalone machines (`desk machine add`) with their private keys or passwords |
 | `standalone-users.db`   | Standalone mode's users added through its API, with their keys and salted password hashes |
 | `principals.json`       | Local CryptoSign principals (used by the local WAMP router)             |
-| `capabilities.json`     | Which apps the machine's owner and admins have enabled or disabled      |
+| `capabilities.json`     | Which apps and features are enabled (`desk setup`, `desk app enable`), and whether the machine was set up |
 | `manifests/`            | Registered manifest apps                                                |
 | `settings.db`           | Each user's frontend settings kept on the machine (open windows, dock)  |
 | `deskconn.sock`         | Local Unix socket, or private Windows endpoint credentials              |

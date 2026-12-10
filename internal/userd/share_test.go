@@ -18,7 +18,6 @@ import (
 	"github.com/xconnio/deskconn/internal/common"
 	"github.com/xconnio/deskconn/internal/connectivity"
 	"github.com/xconnio/deskconn/internal/share"
-	"github.com/xconnio/deskconn/internal/userd"
 	"github.com/xconnio/xconn/bindings/go"
 	"github.com/xconnio/xconn/bindings/go/messages"
 )
@@ -144,7 +143,7 @@ func (rig *shareRig) startMachine(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	local, listener, backend, err := connectivity.StartAppLayer("local", filepath.Join(t.TempDir(), "app.sock"))
 	require.NoError(t, err)
-	d := userd.NewDeskconn(false, rig.cfgDir)
+	d := enabledDeskconn(rig.cfgDir)
 	require.NoError(t, d.Register(backend))
 	gateway, err := xconn.ConnectInMemory(rig.remote, "remote")
 	require.NoError(t, err)

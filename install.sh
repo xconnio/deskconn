@@ -222,6 +222,7 @@ EOL
         systemctl --user start deskconn
     fi
     echo "Systemd service deskconn installed and started!"
+    SERVICE_STARTED=1
 }
 
 # The user daemon runs as a per-user launchd agent in the GUI session - the macOS
@@ -304,6 +305,7 @@ EOL
         return
     fi
     echo "launchd agent $label installed and started - deskconn will run in your session at login!"
+    SERVICE_STARTED=1
 
     request_full_disk_access "$domain/$label"
 }
@@ -373,3 +375,13 @@ case "$OS" in
         install_service_darwin
         ;;
 esac
+
+# deskconn serves no apps or features until they're chosen: ask now, on the terminal if
+# there is one ("curl ... | sh" leaves stdin as the script).
+if [ -n "${SERVICE_STARTED:-}" ] && true 2>/dev/null </dev/tty; then
+    echo
+    "$BIN_DIR/desk" setup --if-needed </dev/tty || echo "Run 'desk setup' to choose what this machine serves."
+else
+    echo
+    echo "deskconn serves no apps or features until you choose them: run 'desk setup'."
+fi

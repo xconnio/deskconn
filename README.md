@@ -71,6 +71,9 @@ irm https://get.deskconn.com/install.ps1 | iex
 
 On Windows, use `deskconn` in place of `desk` in the examples below.
 
+Everything the machine serves starts off: the installer asks what to enable (`desk setup`, which you can run again
+any time). See [choosing what the machine serves](docs/installation.md#choosing-what-the-machine-serves).
+
 See [installation details](docs/installation.md) for service management, platform
 limitations, and configuration paths.
 

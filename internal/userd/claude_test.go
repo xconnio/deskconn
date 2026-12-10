@@ -9,14 +9,13 @@ import (
 
 	"github.com/xconnio/deskconn/internal/common"
 	"github.com/xconnio/deskconn/internal/deskconn"
-	"github.com/xconnio/deskconn/internal/userd"
 	"github.com/xconnio/xconn/bindings/go"
 )
 
 func setupDeskconnWithInstance(t *testing.T) *xconn.Session {
 	t.Helper()
 	callee, caller := setupRouterAndConnectSessions(t)
-	d := userd.NewDeskconn(false, t.TempDir())
+	d := enabledDeskconn(t.TempDir())
 	require.NoError(t, d.Register(callee))
 	return caller
 }

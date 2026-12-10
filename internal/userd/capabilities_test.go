@@ -115,3 +115,72 @@ func TestExternalAppsHaveNoIcon(t *testing.T) {
 	require.NoError(t, caps.AddExternal(1, []*userd.App{external}))
 	require.Empty(t, external.Icon)
 }
+
+// A new machine serves nothing until it's set up: every app and feature starts disabled, and
+// their procedures aren't registered.
+func TestEverythingStartsDisabled(t *testing.T) {
+	dir := t.TempDir()
+	callee, caller := setupManager(t)
+	d := userd.NewDeskconn(false, dir)
+	require.NoError(t, d.Register(callee))
+
+	features := d.Features()
+	require.False(t, features.Configured)
+	require.NotEmpty(t, features.Apps)
+	kinds := map[string]bool{}
+	for _, a := range features.Apps {
+		entry := a.(map[string]any)
+		require.False(t, entry["enabled"].(bool), entry["id"])
+		kinds[entry["kind"].(string)] = true
+	}
+	require.Equal(t, map[string]bool{"app": true, "feature": true}, kinds)
+
+	for _, procedure := range []string{common.ProcedureFileBrowse, common.ProcedurePortForwardStream,
+		common.ProcedureLogsStream, common.ProcedureNotify, common.ProcedureShareOpen} {
+		resp := caller.Call(procedure).Send()
+		require.ErrorContains(t, resp.Err, common.ErrNoSuchProcedure, procedure)
+	}
+	// The core stays: clients can still connect and see what's served.
+	require.NoError(t, caller.Call(common.ProcedurePing).Send().Err)
+	require.False(t, findApp(t, caller, "files").Enabled)
+}
+
+// SetFeatures sets them all or none, checks requirements, registers the enabled ones'
+// procedures and remembers the choice.
+func TestSetFeatures(t *testing.T) {
+	dir := t.TempDir()
+	callee, caller := setupManager(t)
+	d := userd.NewDeskconn(false, dir)
+	require.NoError(t, d.Register(callee))
+
+	require.ErrorContains(t, d.SetFeatures(map[string]bool{"text-editor": true}), "requires files")
+	require.ErrorContains(t, d.SetFeatures(map[string]bool{"nope": true}), "nope")
+	require.False(t, d.Features().Configured)
+
+	require.NoError(t, d.SetFeatures(map[string]bool{"files": true, "text-editor": true, "ports": true}))
+	require.True(t, d.Features().Configured)
+	require.True(t, findApp(t, caller, "text-editor").Enabled)
+	require.False(t, findApp(t, caller, "terminal").Enabled)
+	require.NotContains(t, errString(caller.Call(common.ProcedurePortForwardStream).Send().Err),
+		common.ErrNoSuchProcedure)
+	require.Contains(t, errString(caller.Call(common.ProcedureLogsStream).Send().Err), common.ErrNoSuchProcedure)
+
+	restarted := userd.NewDeskconn(false, dir)
+	features := restarted.Features()
+	require.True(t, features.Configured)
+	enabled := map[string]bool{}
+	for _, a := range features.Apps {
+		entry := a.(map[string]any)
+		enabled[entry["id"].(string)] = entry["enabled"].(bool)
+	}
+	require.True(t, enabled["files"])
+	require.True(t, enabled["ports"])
+	require.False(t, enabled["logs"])
+}
+
+func errString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}

@@ -15,7 +15,6 @@ import (
 
 	"github.com/xconnio/deskconn/internal/common"
 	connectivity "github.com/xconnio/deskconn/internal/connectivity"
-	"github.com/xconnio/deskconn/internal/userd"
 	"github.com/xconnio/xconn/bindings/go"
 )
 
@@ -31,7 +30,7 @@ func TestEncryptedFileSearchStreamsThroughTheRustBridge(t *testing.T) {
 	defer local.Close()
 	defer listener.Close()
 	defer backend.Close()
-	require.NoError(t, userd.NewDeskconn(false, t.TempDir()).Register(backend))
+	require.NoError(t, enabledDeskconn(t.TempDir()).Register(backend))
 	remote, err := xconn.NewRouter(nil)
 	require.NoError(t, err)
 	defer remote.Close()

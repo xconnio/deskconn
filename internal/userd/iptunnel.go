@@ -336,6 +336,9 @@ func ValidateIPv4Source(pkt []byte, expected net.IP) bool {
 // consent prompt.
 func ProxyVPNStartHandler(d *Deskconn) xconn.InvocationHandler {
 	return func(_ context.Context, inv *xconn.Invocation) *xconn.Result {
+		if err := d.capabilities.check(vpnFeatureID); err != nil {
+			return xconn.NewResultError(common.ErrNotAuthorized, err.Error())
+		}
 		helperSocket, err := inv.ArgString(0)
 		if err != nil {
 			return xconn.NewResultError(common.ErrInvalidArgument, err.Error())
