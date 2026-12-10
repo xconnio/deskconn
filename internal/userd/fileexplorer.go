@@ -250,28 +250,14 @@ func isPDFFile(name string) bool {
 	return strings.ToLower(filepath.Ext(name)) == common.ExtPdf
 }
 
-// resolveOperationPath resolves a path and always enforces home-directory containment.
+// resolveOperationPath resolves a path for an operation the way browsing does: an absolute
+// path as it is, anywhere the daemon's user can reach (as uploads and reads already do), and a
+// relative one from home, never escaping it.
 func resolveOperationPath(homeDir, pathArg string) (string, error) {
 	if pathArg == "" {
 		return "", errors.New("path cannot be empty")
 	}
-
-	var resolved string
-	if isRootedPath(pathArg) {
-		resolved = cleanRootedPath(pathArg)
-	} else {
-		resolved = filepath.Clean(filepath.Join(homeDir, pathArg))
-	}
-
-	rel, err := filepath.Rel(homeDir, resolved)
-	if err != nil {
-		return "", errFilePathEscapesHome
-	}
-	if rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
-		return "", errFilePathEscapesHome
-	}
-
-	return resolved, nil
+	return resolveBrowsePath(homeDir, pathArg)
 }
 
 func (f *FileBrowser) Rename(oldPath, newPath string) error {
