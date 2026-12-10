@@ -12,8 +12,10 @@ import (
 )
 
 // fileChunkSize is the read/write buffer size used by streaming
-// progressive-invocation transfers (file cat).
-const fileChunkSize = 1024 * 1024 // 1mb
+// progressive-invocation transfers (file cat). Each chunk travels as one
+// message, and rawsocket and WebRTC connections cap a message at 1 MiB by
+// default, so this leaves room for encryption and serializer overhead.
+const fileChunkSize = 256 * 1024
 
 // isRootedPath reports whether path should be treated as already rooted (not relative to the
 // caller's home directory). filepath.IsAbs alone misses two forms on Windows that a client's
