@@ -30,17 +30,24 @@ func loginHostname() string {
 	return hostname
 }
 
+// Account is who is signed in: their authid and display name and, from Login, their machines.
+type Account struct {
+	AuthID   string           `json:"authid"`
+	Name     string           `json:"name"`
+	Machines []common.Machine `json:"machines"`
+}
+
 // Login signs in to the cloud with a new key, once the user approves it in a browser at the
-// URL handed to prompt, keeps the key in cfgDirectory and caches their machines, which it
-// returns.
-func Login(ctx context.Context, prompt func(url, userCode string)) ([]common.Machine, error) {
+// URL handed to prompt, keeps the key in cfgDirectory and caches their machines. It returns
+// the account, with its machines.
+func Login(ctx context.Context, prompt func(url, userCode string)) (Account, error) {
 	c, err := currentCloud()
 	if err != nil {
-		return nil, err
+		return Account{}, err
 	}
 	cfgDirectory, err := common.CfgDirectory()
 	if err != nil {
-		return nil, err
+		return Account{}, err
 	}
 
 	privPath := filepath.Join(cfgDirectory, "id_ed25519")
@@ -48,23 +55,23 @@ func Login(ctx context.Context, prompt func(url, userCode string)) ([]common.Mac
 
 	pub, priv, err := auth.GenerateCryptoSignKeyPair()
 	if err != nil {
-		return nil, fmt.Errorf("failed to generate keypair: %w", err)
+		return Account{}, fmt.Errorf("failed to generate keypair: %w", err)
 	}
 
 	username, expiresAt, err := c.Login(ctx, pub, loginHostname(), loginPurpose, prompt)
 	if err != nil {
-		return nil, fmt.Errorf("failed to login: %w", err)
+		return Account{}, fmt.Errorf("failed to login: %w", err)
 	}
 
 	cloudSession, err := ConnectCloudCryptosign(ctx, username, priv)
 	if err != nil {
-		return nil, err
+		return Account{}, err
 	}
 	defer func() { _ = cloudSession.Leave() }()
 
 	name, err := c.Name(cloudSession)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get account: %w", err)
+		return Account{}, fmt.Errorf("failed to get account: %w", err)
 	}
 
 	privLine := priv + " " + username
@@ -72,33 +79,55 @@ func Login(ctx context.Context, prompt func(url, userCode string)) ([]common.Mac
 		privLine += " " + expiresAt.Format(time.RFC3339Nano)
 	}
 	if err = os.WriteFile(privPath, []byte(privLine+"\n"), 0600); err != nil {
-		return nil, fmt.Errorf("failed to write file: %w", err)
+		return Account{}, fmt.Errorf("failed to write file: %w", err)
 	}
 
 	if err = os.WriteFile(pubPath, []byte(pub+" "+username+" "+name+"\n"), 0600); err != nil {
-		return nil, fmt.Errorf("failed to write file: %w", err)
+		return Account{}, fmt.Errorf("failed to write file: %w", err)
 	}
 
 	machines, err := c.Machines(cloudSession)
 	if err != nil {
-		return nil, fmt.Errorf("failed to fetch machines: %w", err)
+		return Account{}, fmt.Errorf("failed to fetch machines: %w", err)
 	}
 
 	if err := CacheMachines(cfgDirectory, machines); err != nil {
-		return nil, err
+		return Account{}, err
 	}
 
-	return machines, nil
+	return Account{AuthID: username, Name: name, Machines: machines}, nil
+}
+
+// SignedIn is the account signed in in cfgDirectory, without its machines. It fails with
+// common.ErrKeyExpired if the login's key has expired, and otherwise if no one is signed in.
+func SignedIn(cfgDirectory string) (Account, error) {
+	if _, _, err := common.ReadCredentials(cfgDirectory); err != nil {
+		return Account{}, err
+	}
+	data, err := os.ReadFile(filepath.Join(cfgDirectory, "id_ed25519.pub"))
+	if err != nil {
+		return Account{}, err
+	}
+	// The public key, the authid and the display name, which may have spaces.
+	fields := strings.SplitN(strings.TrimSpace(string(data)), " ", 3)
+	if len(fields) < 2 {
+		return Account{}, fmt.Errorf("malformed public key file: %s", filepath.Join(cfgDirectory, "id_ed25519.pub"))
+	}
+	account := Account{AuthID: fields[1]}
+	if len(fields) == 3 {
+		account.Name = fields[2]
+	}
+	return account, nil
 }
 
 // Logout revokes the login's key on the cloud and removes it. With the key already
 // rejected or expired, it only removes it.
-func Logout(cfgDirectory string) error {
+func Logout(ctx context.Context, cfgDirectory string) error {
 	c, err := currentCloud()
 	if err != nil {
 		return err
 	}
-	cloudSession, err := ConnectCloudRealm(cfgDirectory)
+	cloudSession, err := ConnectCloudRealmContext(ctx, cfgDirectory)
 	if err != nil {
 		if strings.Contains(err.Error(), ErrAuthenticationFailed) ||
 			errors.Is(err, common.ErrKeyExpired) {

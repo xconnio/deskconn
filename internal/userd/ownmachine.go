@@ -1,6 +1,8 @@
 package userd
 
 import (
+	"context"
+
 	"github.com/xconnio/deskconn/internal/common"
 	"github.com/xconnio/deskconn/internal/deskconn"
 	"github.com/xconnio/xconn/bindings/go"
@@ -44,6 +46,21 @@ func (c *ClientSessions) ownMachineSession(realm, cfgDirectory string) (session 
 	// Kept for the user's later streams: a stream lasts as long as the session it came on.
 	c.own[authID] = session
 	return session, true, nil
+}
+
+// machineSession returns the session to call realm's machine on: the connection to it (see
+// EnsureMachineSession) or, if realm is this machine and there's none to make (signed out, or
+// not attached), its own, served here (see ownMachineSession). Signed in, calls to this
+// machine attached still go through the cloud, as its user's role there: owners and admins
+// may call what an own session may not.
+func (c *ClientSessions) machineSession(ctx context.Context, realm, cfgDirectory string) (*xconn.Session, error) {
+	if realm == common.ThisMachineRealm || !c.LoggedIn() {
+		own, isOwn, err := c.ownMachineSession(realm, cfgDirectory)
+		if isOwn || err != nil {
+			return own, err
+		}
+	}
+	return c.EnsureMachineSession(ctx, realm, cfgDirectory)
 }
 
 // ownUser is who this machine's own user is to it: the user signed in here, as the machine

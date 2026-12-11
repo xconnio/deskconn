@@ -30,9 +30,19 @@ const (
 	ProcedureProxyCat         = LocalProcedurePrefix + "proxy.file.cat"
 	ProcedureProxyVPNStart    = LocalProcedurePrefix + "proxy.vpn.start"
 	ProcedureProxyVPNStop     = LocalProcedurePrefix + "proxy.vpn.stop"
-	ProcedureLogin            = LocalProcedurePrefix + "login"
-	ProcedureLogout           = LocalProcedurePrefix + "logout"
-	ProcedureConnect          = LocalProcedurePrefix + "connect"
+	// ProcedureLogin signs in in a browser: its first progressive result is a dict with the
+	// "url" to approve the login at and the "code" to check there; its result, once approved,
+	// is a dict of the account's "authid", "name" and "machines". ProcedureLoginCancel, or
+	// cancelling the call, gives it up. ProcedureLogout revokes the login's key and removes
+	// it. ProcedureLoginStatus returns a dict saying whether someone is "signed_in", and if so
+	// their "authid" and "name", or else whether their key "expired".
+	ProcedureLogin       = LocalProcedurePrefix + "login"
+	ProcedureLoginCancel = LocalProcedurePrefix + "login.cancel"
+	ProcedureLoginStatus = LocalProcedurePrefix + "login.status"
+	ProcedureLogout      = LocalProcedurePrefix + "logout"
+	// ProcedureVersion returns the daemon's version, e.g. "v0.1.0-beta".
+	ProcedureVersion = LocalProcedurePrefix + "version"
+	ProcedureConnect = LocalProcedurePrefix + "connect"
 	// ProcedureDisconnect takes the kwargs {"realm": "..."} to disconnect one machine, or
 	// {"all": true} to disconnect them all, but not both.
 	ProcedureDisconnect        = LocalProcedurePrefix + "disconnect"

@@ -76,7 +76,7 @@ func uploadSession(ctx context.Context, clients *ClientSessions, realm, director
 			_ = session.Connection().Close()
 		}, nil
 	default:
-		session, err := clients.EnsureMachineSession(ctx, realm, directory)
+		session, err := clients.machineSession(ctx, realm, directory)
 		if err != nil {
 			return nil, nil, err
 		}

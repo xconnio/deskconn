@@ -27,7 +27,7 @@ func parseFileProxyArgs(ctx context.Context, inv *xconn.Invocation, clientSessio
 	if err != nil {
 		return "", nil, nil, xconn.NewResultError(common.ErrInvalidArgument, err.Error())
 	}
-	sess, err = clientSessions.EnsureMachineSession(ctx, realm, cfgDirectory)
+	sess, err = clientSessions.machineSession(ctx, realm, cfgDirectory)
 	if err != nil {
 		return "", nil, nil, xconn.NewResultError(common.ErrOperationFailed, err.Error())
 	}
@@ -136,7 +136,7 @@ func ProxyMachineInfoHandler(clientSessions *ClientSessions, cfgDirectory string
 			return xconn.NewResultError(common.ErrInvalidArgument, err.Error())
 		}
 
-		machineSess, err := clientSessions.EnsureMachineSession(ctx, realm, cfgDirectory)
+		machineSess, err := clientSessions.machineSession(ctx, realm, cfgDirectory)
 		if err != nil {
 			return xconn.NewResultError(common.ErrOperationFailed, err.Error())
 		}
@@ -157,7 +157,7 @@ func ProxyPingHandler(clientSessions *ClientSessions, cfgDirectory string) xconn
 			return xconn.NewResultError(common.ErrInvalidArgument, err.Error())
 		}
 
-		machineSess, err := clientSessions.EnsureMachineSession(ctx, realm, cfgDirectory)
+		machineSess, err := clientSessions.machineSession(ctx, realm, cfgDirectory)
 		if err != nil {
 			return xconn.NewResultError(common.ErrOperationFailed, err.Error())
 		}
@@ -185,7 +185,7 @@ func ProxyCatHandler(clientSessions *ClientSessions, cfgDirectory string) xconn.
 		if err != nil {
 			return xconn.NewResultError(common.ErrInvalidArgument, err.Error())
 		}
-		machineSession, err := clientSessions.EnsureMachineSession(ctx, realm, cfgDirectory)
+		machineSession, err := clientSessions.machineSession(ctx, realm, cfgDirectory)
 		if err != nil {
 			return xconn.NewResultError(common.ErrOperationFailed, err.Error())
 		}

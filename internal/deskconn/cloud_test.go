@@ -148,10 +148,13 @@ func TestCloudWithoutAccountService(t *testing.T) {
 	require.ErrorContains(t, err, "denied")
 	f.setDeny(false)
 
-	machines, err := deskconn.Login(context.Background(), prompt)
+	account, err := deskconn.Login(context.Background(), prompt)
 	require.NoError(t, err)
 	require.Equal(t, "ABCD-EFGH", userCode)
-	require.Empty(t, machines)
+	require.Equal(t, deskconn.Account{AuthID: cloudUser, Name: "Alice " + cloudUser}, account)
+	signedIn, err := deskconn.SignedIn(cfgDirectory)
+	require.NoError(t, err)
+	require.Equal(t, account, signedIn)
 	authid, _, err := common.ReadCredentials(cfgDirectory)
 	require.NoError(t, err)
 	require.Equal(t, cloudUser, authid)
@@ -173,7 +176,7 @@ func TestCloudWithoutAccountService(t *testing.T) {
 	require.NoError(t, json.Unmarshal(data, &credentials))
 	require.Equal(t, "realm-office", credentials.Realm)
 
-	machines, err = deskconn.FetchMachinesFromCloud(cfgDirectory)
+	machines, err := deskconn.FetchMachinesFromCloud(cfgDirectory)
 	require.NoError(t, err)
 	require.Len(t, machines, 1)
 	require.Equal(t, "office", machines[0].Name)
@@ -186,7 +189,7 @@ func TestCloudWithoutAccountService(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, machines)
 
-	require.NoError(t, deskconn.Logout(cfgDirectory))
+	require.NoError(t, deskconn.Logout(context.Background(), cfgDirectory))
 	_, _, err = common.ReadCredentials(cfgDirectory)
 	require.Error(t, err)
 	f.Lock()

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"os/signal"
@@ -95,7 +96,7 @@ func runUserd(settings serveSettings) {
 	defer appListener.Close()
 
 	clientSessions := userd.NewClientSessions()
-	// Logged in already: desk auth login only tells a daemon that's running.
+	// Logged in already, before the daemon started.
 	if _, _, err := common.ReadCredentials(cfgDirectory); err == nil {
 		clientSessions.Login()
 	}
@@ -408,13 +409,8 @@ func registerLocalProcedures(session *xconn.Session, deskconnApis *userd.Deskcon
 		common.ProcedureProxyCat:         userd.ProxyCatHandler(clientSessions, cfgDirectory),
 		common.ProcedureProxyVPNStart:    userd.ProxyVPNStartHandler(deskconnApis),
 		common.ProcedureProxyVPNStop:     userd.ProxyVPNStopHandler(deskconnApis),
-		common.ProcedureLogin: func(_ context.Context, _ *xconn.Invocation) *xconn.Result {
-			clientSessions.Login()
-			return xconn.NewResult()
-		},
-		common.ProcedureLogout: func(_ context.Context, _ *xconn.Invocation) *xconn.Result {
-			clientSessions.Logout()
-			return xconn.NewResult()
+		common.ProcedureVersion: func(_ context.Context, _ *xconn.Invocation) *xconn.Result {
+			return xconn.NewResult(version)
 		},
 		common.ProcedureConnect: func(ctx context.Context, inv *xconn.Invocation) *xconn.Result {
 			realm, err := inv.ArgString(0)
@@ -461,6 +457,7 @@ func registerLocalProcedures(session *xconn.Session, deskconnApis *userd.Deskcon
 		},
 	}
 
+	maps.Copy(handlers, userd.NewAuth(clientSessions, cfgDirectory).Handlers())
 	if xconnd.CanServeLocalFilePaths(cfgDirectory) {
 		handlers[common.ProcedureProxyUpload] = userd.ProxyUploadHandler(clientSessions, cfgDirectory)
 	}
