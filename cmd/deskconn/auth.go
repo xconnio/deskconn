@@ -7,16 +7,15 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"runtime"
-	"strings"
+	"time"
 
 	"github.com/alecthomas/kingpin/v2"
-	log "github.com/sirupsen/logrus"
 
 	"github.com/xconnio/deskconn/internal/common"
 	"github.com/xconnio/deskconn/internal/connectivity"
 	"github.com/xconnio/deskconn/internal/deskconn"
+	"github.com/xconnio/xconn/bindings/go"
 )
 
 type authCommands struct {
@@ -57,70 +56,149 @@ func dispatchAuthCommand(parsedCmd string, cmds *authCommands, cfgDirectory stri
 	return true
 }
 
-// runLogin signs in, unless already signed in with a key that hasn't expired, and tells
-// the local daemon.
+// loginCancelWait bounds telling the daemon to give up an interrupted login.
+const loginCancelWait = 2 * time.Second
+
+// runLogin has the daemon sign in, showing where to approve the login, and offers to attach
+// this machine if the account has none.
 func runLogin(cfgDirectory string, noBrowser bool) error {
-	if _, err := os.Stat(filepath.Join(cfgDirectory, "id_ed25519")); err == nil {
-		_, _, credErr := common.ReadCredentials(cfgDirectory)
-		if !errors.Is(credErr, common.ErrKeyExpired) {
-			return errors.New("you are already logged in, please logout first")
-		}
-		_ = deskconn.RemoveCredentialsFiles(cfgDirectory)
-	}
-
-	if err := login(cfgDirectory, noBrowser); err != nil {
-		return err
-	}
 	session, err := connectivity.ConnectDaemon(context.Background(), cfgDirectory)
 	if err != nil {
-		log.Fatal(err)
-	}
-	return session.Call(common.ProcedureLogin).Send().Err
-}
-
-// runLogout signs out and tells the local daemon.
-func runLogout(cfgDirectory string) error {
-	if err := deskconn.Logout(cfgDirectory); err != nil {
 		return err
 	}
-	session, err := connectivity.ConnectDaemon(context.Background(), cfgDirectory)
-	if err != nil {
-		log.Fatal(err)
-	}
-	return session.Call(common.ProcedureLogout).Send().Err
-}
+	defer session.Close()
 
-func whoami(cfgDirectory string) error {
-	credentialsStr, err := os.ReadFile(filepath.Join(cfgDirectory, "id_ed25519.pub"))
-	if errors.Is(err, os.ErrNotExist) {
-		return errors.New("user not logged in")
-	}
-	if err != nil {
-		return err
-	}
-	credentials := strings.Split(strings.TrimSpace(string(credentialsStr)), " ")
-
-	if len(credentials) > 2 {
-		fmt.Printf("Logged in as %s (%s).\n", credentials[2], credentials[1])
-	} else {
-		fmt.Printf("Logged in as %s.\n", credentials[1])
-	}
-	return nil
-}
-
-func login(cfgDirectory string, noBrowser bool) error {
 	// Only while waiting for approval: Ctrl-C at the attach prompt after it must still exit.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	machines, err := deskconn.Login(ctx, approvalPrompt("sign in", noBrowser))
+	account, err := daemonLogin(ctx, session, approvalPrompt("sign in", noBrowser))
 	stop()
 	if err != nil {
 		return err
 	}
-
-	if len(machines) == 0 {
+	if len(account.Machines) == 0 {
 		return promptAttachMachine(cfgDirectory)
 	}
+	return nil
+}
 
+// daemonLogin has the daemon on session sign in, handing prompt where to approve it. With
+// ctx done, it tells the daemon to give the login up and returns at once.
+func daemonLogin(ctx context.Context, session *xconn.Session,
+	prompt func(url, userCode string)) (deskconn.Account, error) {
+	done := make(chan struct{})
+	var account deskconn.Account
+	var err error
+	go func() {
+		defer close(done)
+		account, err = receiveLogin(ctx, session, prompt)
+	}()
+	select {
+	case <-done:
+		if ctx.Err() != nil {
+			return deskconn.Account{}, ctx.Err()
+		}
+		return account, err
+	case <-ctx.Done():
+	}
+	// XConn's RPC cancellation can wait on its native runtime: tell the daemon outright.
+	cancelCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), loginCancelWait)
+	defer cancel()
+	cancelDone := make(chan struct{})
+	go func() {
+		defer close(cancelDone)
+		_ = session.Call(common.ProcedureLoginCancel).SendContext(cancelCtx)
+	}()
+	select {
+	case <-cancelDone:
+	case <-cancelCtx.Done():
+	}
+	return deskconn.Account{}, ctx.Err()
+}
+
+// receiveLogin calls common.ProcedureLogin on session, handing prompt the URL and code it
+// sends, and returns the account it signs in to.
+func receiveLogin(ctx context.Context, session *xconn.Session,
+	prompt func(url, userCode string)) (deskconn.Account, error) {
+	stream, err := session.Call(common.ProcedureLogin).StreamContext(ctx)
+	if err != nil {
+		return deskconn.Account{}, err
+	}
+	defer stream.Close()
+	for {
+		result, err := stream.Receive(ctx)
+		if err != nil {
+			return deskconn.Account{}, daemonError(err)
+		}
+		dict, err := result.ArgDict(0)
+		if err != nil {
+			return deskconn.Account{}, fmt.Errorf("unexpected response from login: %w", err)
+		}
+		if result.Progress() {
+			url, urlErr := dict.String("url")
+			userCode, codeErr := dict.String("code")
+			if err := errors.Join(urlErr, codeErr); err != nil {
+				return deskconn.Account{}, fmt.Errorf("unexpected login progress: %w", err)
+			}
+			prompt(url, userCode)
+			continue
+		}
+		var account deskconn.Account
+		if err := dict.Decode(&account); err != nil {
+			return deskconn.Account{}, fmt.Errorf("unexpected response from login: %w", err)
+		}
+		return account, nil
+	}
+}
+
+// runLogout has the daemon sign out.
+func runLogout(cfgDirectory string) error {
+	session, err := connectivity.ConnectDaemon(context.Background(), cfgDirectory)
+	if err != nil {
+		return err
+	}
+	defer session.Close()
+	return daemonError(session.Call(common.ProcedureLogout).Send().Err)
+}
+
+// daemonError is err, from a call to the daemon, as its message alone when the daemon gave
+// one: the daemon ran what the user asked for, so its errors are theirs to read.
+func daemonError(err error) error {
+	var wampErr *xconn.Error
+	if errors.As(err, &wampErr) && wampErr.URI == common.ErrOperationFailed && len(wampErr.Args) > 0 {
+		if message, ok := wampErr.Args[0].(string); ok {
+			return errors.New(message)
+		}
+	}
+	return err
+}
+
+// whoami shows who the daemon is signed in as.
+func whoami(cfgDirectory string) error {
+	session, err := connectivity.ConnectDaemon(context.Background(), cfgDirectory)
+	if err != nil {
+		return err
+	}
+	defer session.Close()
+	callResp := session.Call(common.ProcedureLoginStatus).Send()
+	if callResp.Err != nil {
+		return callResp.Err
+	}
+	status, err := callResp.ArgDict(0)
+	if err != nil {
+		return fmt.Errorf("unexpected response from login status: %w", err)
+	}
+	if !status.BoolOr("signed_in", false) {
+		if status.BoolOr("expired", false) {
+			return common.ErrKeyExpired
+		}
+		return errors.New("user not logged in")
+	}
+	authid, _ := status.String("authid")
+	if name, _ := status.String("name"); name != "" {
+		fmt.Printf("Logged in as %s (%s).\n", name, authid)
+	} else {
+		fmt.Printf("Logged in as %s.\n", authid)
+	}
 	return nil
 }
 

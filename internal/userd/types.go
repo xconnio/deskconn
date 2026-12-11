@@ -186,8 +186,8 @@ func (c *ClientSessions) DisconnectAll() {
 	}
 }
 
-// errThisMachineStreamsOnly: this machine, not attached, is served only its streams, in
-// process (see ownMachineSession); there's no connection to it to make.
+// errThisMachineStreamsOnly: this machine, not attached, is served only in process (see
+// ownMachineSession); there's no connection to it to make, as a VPN needs.
 var errThisMachineStreamsOnly = errors.New("this machine isn't attached, which this needs: " +
 	"attach it with desk machine attach")
 
