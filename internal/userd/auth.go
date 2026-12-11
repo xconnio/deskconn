@@ -23,7 +23,12 @@ type Auth struct {
 	cfgDirectory string
 
 	mu sync.Mutex
-	// cancel gives up the login under way; nil when there's none. There's one at a time.
+	// pending is the login under way; nil when there's none. There's one at a time.
+	pending *pendingLogin
+}
+
+// pendingLogin is a login under way: cancel gives it up.
+type pendingLogin struct {
 	cancel context.CancelFunc
 }
 
@@ -46,10 +51,11 @@ func (a *Auth) Handlers() map[string]xconn.InvocationHandler {
 func (a *Auth) login(ctx context.Context, inv *xconn.Invocation) *xconn.Result {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	if err := a.startLogin(cancel); err != nil {
+	pending, err := a.startLogin(cancel)
+	if err != nil {
 		return xconn.NewResultError(common.ErrOperationFailed, err.Error())
 	}
-	defer a.endLogin()
+	defer a.endLogin(pending)
 
 	var promptErr error
 	account, err := deskconn.Login(ctx, func(url, userCode string) {
@@ -78,41 +84,46 @@ func (a *Auth) login(ctx context.Context, inv *xconn.Invocation) *xconn.Result {
 	return xconn.NewResult(result)
 }
 
-// startLogin makes cancel the login under way's, failing if there's one already or someone
-// is signed in. An expired login is removed, to sign in again.
-func (a *Auth) startLogin(cancel context.CancelFunc) error {
+// startLogin makes the login cancel gives up the one under way, failing if there's one already
+// or someone is signed in. An expired login is removed, to sign in again.
+func (a *Auth) startLogin(cancel context.CancelFunc) (*pendingLogin, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.cancel != nil {
-		return errors.New("a login is already under way")
+	if a.pending != nil {
+		return nil, errors.New("a login is already under way")
 	}
 	if _, err := os.Stat(filepath.Join(a.cfgDirectory, "id_ed25519")); err == nil {
 		_, _, credErr := common.ReadCredentials(a.cfgDirectory)
 		if !errors.Is(credErr, common.ErrKeyExpired) {
-			return errors.New("you are already logged in, please logout first")
+			return nil, errors.New("you are already logged in, please logout first")
 		}
 		if err := deskconn.RemoveCredentialsFiles(a.cfgDirectory); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	a.cancel = cancel
-	return nil
+	a.pending = &pendingLogin{cancel: cancel}
+	return a.pending, nil
 }
 
-func (a *Auth) endLogin() {
+// endLogin ends pending, unless it was canceled, which ended it already.
+func (a *Auth) endLogin(pending *pendingLogin) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.cancel = nil
+	if a.pending == pending {
+		a.pending = nil
+	}
 }
 
-// loginCancel gives up the login under way, returning whether there was one.
+// loginCancel gives up the login under way, returning whether there was one. Another may
+// start at once: the one given up can't sign in any more, though it may take a moment to end.
 func (a *Auth) loginCancel(context.Context, *xconn.Invocation) *xconn.Result {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.cancel == nil {
+	if a.pending == nil {
 		return xconn.NewResult(false)
 	}
-	a.cancel()
+	a.pending.cancel()
+	a.pending = nil
 	return xconn.NewResult(true)
 }
 

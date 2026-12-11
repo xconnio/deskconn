@@ -101,6 +101,29 @@ func TestLoginCanceled(t *testing.T) {
 	require.False(t, dict.BoolOr("expired", true))
 }
 
+// A login given up frees the way for another at once, though it takes a while to end, as one
+// waiting on the cloud does.
+func TestLoginAgainRightAfterCanceling(t *testing.T) {
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	deskconn.SetCloud(&deskconn.Cloud{
+		Login: func(ctx context.Context, _, _, _ string, prompt func(url, userCode string)) (string, time.Time, error) {
+			prompt("https://example.com/login", "ABCD-EFGH")
+			<-ctx.Done()
+			<-release
+			return "", time.Time{}, ctx.Err()
+		},
+	})
+	t.Cleanup(func() { deskconn.SetCloud(nil) })
+	caller, other := newAuthSessions(t)
+
+	startLogin(t, caller)
+	canceled := other.Call(common.ProcedureLoginCancel).SendContext(t.Context())
+	require.NoError(t, canceled.Err)
+	require.True(t, canceled.ArgBoolOr(0, false))
+	startLogin(t, other)
+}
+
 func TestLoginGivenUpWhenCallerLeaves(t *testing.T) {
 	ended := make(chan error, 1)
 	deskconn.SetCloud(pendingLoginCloud(ended))
