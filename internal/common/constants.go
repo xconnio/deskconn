@@ -104,8 +104,12 @@ const (
 	ProcedureCodexSessionList = "com.deskconn.codex.session.list"
 	ProcedureCodexProjectList = "com.deskconn.codex.project.list"
 
-	ProcedureGitStatus   = "com.deskconn.git.status"
-	ProcedureGitOriginal = "com.deskconn.git.original"
+	ProcedureGitStatus      = "com.deskconn.git.status"
+	ProcedureGitOriginal    = "com.deskconn.git.original"
+	ProcedureGitLog         = "com.deskconn.git.log"
+	ProcedureGitBranch      = "com.deskconn.git.branch"
+	ProcedureGitCommitFiles = "com.deskconn.git.commit_files"
+	ProcedureGitShow        = "com.deskconn.git.show"
 )
 
 // Envelope kind bytes, own namespace like every other raw-stream feature's.

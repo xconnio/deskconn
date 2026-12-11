@@ -12,16 +12,21 @@ import (
 
 	git "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing/format/gitignore"
+	"github.com/go-git/go-git/v5/plumbing/object"
 
 	"github.com/xconnio/deskconn/internal/common"
 	"github.com/xconnio/xconn/bindings/go"
 )
 
-// GitStatusEntry Status is one of "untracked", "added", "modified", "ignored".
-// Anything else (clean, renamed, ...) is omitted from GitStatusResult.Entries.
+// GitStatusEntry Status is one of "untracked", "added", "modified", "deleted",
+// "renamed" or "ignored"; clean files are omitted from GitStatusResult.Entries.
+// A renamed entry's Path is where the file is now and OldPath where it was at
+// HEAD. Like `git status`, renames are only found among staged changes: a file
+// moved without `git add` shows as deleted plus untracked.
 type GitStatusEntry struct {
-	Path   string `json:"path"`
-	Status string `json:"status"`
+	Path    string `json:"path"`
+	Status  string `json:"status"`
+	OldPath string `json:"old_path,omitempty"`
 }
 
 type GitStatusResult struct {
@@ -109,13 +114,91 @@ func classifyStatus(fs *git.FileStatus) (string, bool) {
 	switch {
 	case fs.Staging == git.Untracked:
 		return "untracked", true
+	case fs.Staging == git.Added && fs.Worktree == git.Deleted:
+		return "", false // added, then removed from disk: nothing vs HEAD
 	case fs.Staging == git.Added:
 		return "added", true
+	case fs.Staging == git.Deleted || fs.Worktree == git.Deleted:
+		return "deleted", true
 	case fs.Staging == git.Modified || fs.Worktree == git.Modified:
 		return "modified", true
 	default:
 		return "", false
 	}
+}
+
+// stagedRenames pairs files staged as deleted with files staged as added the
+// way `git status` does, by content similarity (50%, git's default), and
+// returns new path -> old path. Both sides' blobs are already in the object
+// store: HEAD's are committed and `git add` wrote the index's.
+func stagedRenames(repo *git.Repository, st git.Status) (map[string]string, error) {
+	var deleted, added []string
+	for p, fs := range st {
+		switch fs.Staging {
+		case git.Deleted:
+			deleted = append(deleted, p)
+		case git.Added:
+			if fs.Worktree != git.Deleted { // gone from disk too: the old path is just deleted
+				added = append(added, p)
+			}
+		}
+	}
+	if len(deleted) == 0 || len(added) == 0 {
+		return nil, nil
+	}
+	head, err := repo.Head()
+	if err != nil {
+		return nil, err
+	}
+	commit, err := repo.CommitObject(head.Hash())
+	if err != nil {
+		return nil, err
+	}
+	tree, err := commit.Tree()
+	if err != nil {
+		return nil, err
+	}
+	idx, err := repo.Storer.Index()
+	if err != nil {
+		return nil, err
+	}
+
+	var changes object.Changes
+	for _, p := range deleted {
+		e, err := tree.FindEntry(p)
+		if err != nil {
+			continue
+		}
+		changes = append(changes, &object.Change{From: object.ChangeEntry{Name: p, Tree: tree,
+			TreeEntry: object.TreeEntry{Name: p, Mode: e.Mode, Hash: e.Hash}}})
+	}
+	for _, p := range added {
+		e, err := idx.Entry(p)
+		if err != nil {
+			continue
+		}
+		// TreeEntryFile only needs the tree for its object store, so HEAD's serves.
+		changes = append(changes, &object.Change{To: object.ChangeEntry{Name: p, Tree: tree,
+			TreeEntry: object.TreeEntry{Name: p, Mode: e.Mode, Hash: e.Hash}}})
+	}
+	changes, err = object.DetectRenames(changes, gitRenameOptions())
+	if err != nil {
+		return nil, err
+	}
+	renames := map[string]string{}
+	for _, c := range changes {
+		if c.From.Name != "" && c.To.Name != "" && c.From.Name != c.To.Name {
+			renames[c.To.Name] = c.From.Name
+		}
+	}
+	return renames, nil
+}
+
+// gitRenameOptions finds renames like git does by default: 50% similar, and only
+// exact renames once more than 1000 files were added or deleted, since comparing
+// every pair costs len(added)*len(deleted) blob reads.
+func gitRenameOptions() *object.DiffTreeOptions {
+	return &object.DiffTreeOptions{DetectRenames: true, RenameScore: 50, RenameLimit: 1000}
 }
 
 // ignoredEntries lists gitignored paths under repoRoot, matching plain `git
@@ -179,9 +262,26 @@ func (f *FileBrowser) GitStatus(pathArg string) (*GitStatusResult, error) {
 		return nil, err
 	}
 
+	renames, err := stagedRenames(repo, st)
+	if err != nil {
+		return nil, err
+	}
+	renamedFrom := make(map[string]bool, len(renames))
+	for _, old := range renames {
+		renamedFrom[old] = true
+	}
+
+	abs := func(relSlash string) string { return filepath.Join(repoRoot, filepath.FromSlash(relSlash)) }
 	var entries []GitStatusEntry
 	untrackedDirs := map[string]bool{}
 	for relSlash, fileStatus := range st {
+		if old, ok := renames[relSlash]; ok {
+			entries = append(entries, GitStatusEntry{Path: abs(relSlash), Status: "renamed", OldPath: abs(old)})
+			continue
+		}
+		if renamedFrom[relSlash] {
+			continue
+		}
 		status, ok := classifyStatus(fileStatus)
 		if !ok {
 			continue
@@ -196,10 +296,7 @@ func (f *FileBrowser) GitStatus(pathArg string) (*GitStatusResult, error) {
 				relSlash = top
 			}
 		}
-		entries = append(entries, GitStatusEntry{
-			Path:   filepath.Join(repoRoot, filepath.FromSlash(relSlash)),
-			Status: status,
-		})
+		entries = append(entries, GitStatusEntry{Path: abs(relSlash), Status: status})
 	}
 
 	ignored, err := ignoredEntries(repoRoot, files, dirs, matcher)
@@ -287,48 +384,25 @@ func headContent(repo *git.Repository, relSlash string) (string, bool) {
 }
 
 func (d *Deskconn) handleGitStatus(_ context.Context, inv *xconn.Invocation) *xconn.Result {
-	enc, ok := d.keys.fetch(inv.Caller())
-	if !ok {
-		return xconn.NewResultError(common.ErrInvalidArgument, "no session keys found, call key exchange first")
-	}
-
-	encrypted, err := inv.ArgBytes(0)
-	if err != nil {
-		return xconn.NewResultError(common.ErrInvalidArgument, err.Error())
-	}
-	plaintext, err := common.DecryptPayload(encrypted, enc.receiveKey)
-	if err != nil {
-		return xconn.NewResultError(common.ErrInvalidArgument, err.Error())
-	}
-
-	var args struct {
-		Path string `json:"path"`
-	}
-	if err := json.Unmarshal(plaintext, &args); err != nil {
-		return xconn.NewResultError(common.ErrInvalidArgument, err.Error())
-	}
-
-	result, err := d.files.GitStatus(args.Path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return xconn.NewResultError(common.ErrInvalidArgument, err.Error())
-		}
-		return xconn.NewResultError(common.ErrOperationFailed, err.Error())
-	}
-
-	resultBytes, err := json.Marshal(result)
-	if err != nil {
-		return xconn.NewResultError(common.ErrOperationFailed, err.Error())
-	}
-	encryptedResult, err := common.EncryptPayload(resultBytes, enc.sendKey)
-	if err != nil {
-		return xconn.NewResultError(common.ErrOperationFailed, err.Error())
-	}
-
-	return xconn.NewResult(encryptedResult)
+	return d.gitCall(inv, func(a gitArgs) (any, error) { return d.files.GitStatus(a.Path) })
 }
 
 func (d *Deskconn) handleGitOriginal(_ context.Context, inv *xconn.Invocation) *xconn.Result {
+	return d.gitCall(inv, func(a gitArgs) (any, error) { return d.files.GitOriginal(a.Path) })
+}
+
+// gitArgs are the git procedures' arguments; each reads the ones it takes.
+type gitArgs struct {
+	Path  string `json:"path"`
+	Skip  int    `json:"skip"`
+	Limit int    `json:"limit"`
+	SHA   string `json:"sha"`
+	Rev   string `json:"rev"`
+	File  string `json:"file"`
+}
+
+// gitCall decrypts a git procedure's arguments, runs fn and encrypts what it returns.
+func (d *Deskconn) gitCall(inv *xconn.Invocation, fn func(gitArgs) (any, error)) *xconn.Result {
 	enc, ok := d.keys.fetch(inv.Caller())
 	if !ok {
 		return xconn.NewResultError(common.ErrInvalidArgument, "no session keys found, call key exchange first")
@@ -343,16 +417,14 @@ func (d *Deskconn) handleGitOriginal(_ context.Context, inv *xconn.Invocation) *
 		return xconn.NewResultError(common.ErrInvalidArgument, err.Error())
 	}
 
-	var args struct {
-		Path string `json:"path"`
-	}
+	var args gitArgs
 	if err := json.Unmarshal(plaintext, &args); err != nil {
 		return xconn.NewResultError(common.ErrInvalidArgument, err.Error())
 	}
 
-	result, err := d.files.GitOriginal(args.Path)
+	result, err := fn(args)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, errGitInvalidArgument) {
 			return xconn.NewResultError(common.ErrInvalidArgument, err.Error())
 		}
 		return xconn.NewResultError(common.ErrOperationFailed, err.Error())
