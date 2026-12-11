@@ -100,6 +100,17 @@ func (d *Deskconn) apps() []*app {
 				common.ProcedureGitStatus:   d.handleGitStatus,
 				common.ProcedureGitOriginal: d.handleGitOriginal,
 			}},
+		{ID: "code-review", Name: "Code Review", Requires: []string{filesAppID},
+			Description: "Review uncommitted changes and commits in git repos",
+			Procedures: map[string]xconn.InvocationHandler{
+				common.ProcedureFileBrowse:     d.handleFileBrowse,
+				common.ProcedureFileCat:        d.handleFileCat,
+				common.ProcedureGitStatus:      d.handleGitStatus,
+				common.ProcedureGitLog:         d.handleGitLog,
+				common.ProcedureGitBranch:      d.handleGitBranch,
+				common.ProcedureGitCommitFiles: d.handleGitCommitFiles,
+				common.ProcedureGitShow:        d.handleGitShow,
+			}},
 	}
 	apps = append(apps, d.agentApps()...)
 	return append(apps,
