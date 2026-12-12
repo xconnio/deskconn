@@ -128,8 +128,8 @@ func detach(cfgDirectory string) error {
 		return err
 	}
 
-	// userd also removes it when it hears about the detach, but not if it isn't running,
-	// and attach refuses to run while it's there.
+	// userd stops serving the machine once they're gone, and attach refuses to run while
+	// they're there.
 	credFile, err := common.CredentialsFilePath()
 	if err != nil {
 		return err

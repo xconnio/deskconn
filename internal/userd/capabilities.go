@@ -381,7 +381,7 @@ func (d *Deskconn) handleCapabilitiesList(_ context.Context, inv *xconn.Invocati
 // the admin procedures, so local sessions (anonymous or trusted) aren't managers.
 func isManager(inv *xconn.Invocation) bool {
 	switch inv.CallerAuthRole() {
-	case common.RoleOwner, common.RoleAdmin, common.CloudRoleOwner, common.CloudRoleAdmin:
+	case common.RoleOwner, common.RoleAdmin:
 		return true
 	default:
 		return false

@@ -3,9 +3,8 @@ package common
 import "time"
 
 // Shares: a file, folder or secret on a machine, downloaded through share.deskconn.com while the
-// machine is online. The share service (deskconn-share) keeps who may download what and when;
-// the content never leaves the machine except to a downloader. The protocol is deskconn-share's
-// SPEC.md.
+// machine is online. The account service (deskconn-management) keeps who may download what and
+// when; the content never leaves the machine except to a downloader.
 
 // On the machine realm.
 const (
@@ -21,7 +20,8 @@ const (
 	ProcedureShareRemove = ProcedureAdminPrefix + "share.remove"
 )
 
-// On the cloud realm, served by deskconn-share.
+// Served by the account service: the machine calls authorize, release and sync in its own
+// realm, which the router forwards; the CLI calls the rest.
 const (
 	ProcedureShareCreate    = "com.deskconn.share.create"
 	ProcedureShareList      = "com.deskconn.share.list"
@@ -29,8 +29,6 @@ const (
 	ProcedureShareAuthorize = "com.deskconn.share.authorize"
 	ProcedureShareRelease   = "com.deskconn.share.release"
 	ProcedureShareSync      = "com.deskconn.share.sync"
-	// TopicShareRevokeFormat takes the machine ID; events carry the revoked share's ID.
-	TopicShareRevokeFormat = "com.deskconn.desktop.%s.share.revoke"
 )
 
 const (

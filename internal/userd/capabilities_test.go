@@ -67,10 +67,10 @@ func TestCapabilitiesSetNeedsManager(t *testing.T) {
 		require.True(t, enabled(t, caller))
 	})
 
-	// Cloud callers get deskconn-router's roles, which the machine router doesn't know.
+	// Cloud callers have their role on the machine's realm.
 	t.Run("cloud", func(t *testing.T) {
 		for role, allowed := range map[string]bool{
-			common.CloudRoleOwner: true, common.CloudRoleAdmin: true, "user:member": false,
+			common.RoleOwner: true, common.RoleAdmin: true, common.RoleMember: false,
 		} {
 			caller, err := connectAs(appRouter, common.LocalRealm, "carol", role)
 			require.NoError(t, err)

@@ -22,9 +22,8 @@ import (
 )
 
 const (
-	revokedUser  = "bob"
-	revokedOwned = "bob-machine"
-	keptUser     = "carol"
+	revokedUser = "bob"
+	keptUser    = "carol"
 )
 
 // holdStream opens a stream that echoes what it's sent until either end closes it, like a shell.
@@ -75,23 +74,18 @@ func TestRevokedUserIsCutOff(t *testing.T) {
 	// A share's downloaders may call into the machine, as the Hub lets them.
 	guests := []api.RealmRole{{Name: common.RoleShareGuest, Permissions: []api.Permission{
 		{URI: "com.deskconn.", MatchPolicy: "prefix", AllowCall: true, DiscloseCaller: true}}}}
-	for _, realm := range []string{deviceRealm, cloudRealm} {
-		require.NoError(t, cloudRouter.AddRealm(realm, &api.RealmConfig{AutoDiscloseCaller: true, Meta: true,
-			Roles: guests}))
-	}
+	require.NoError(t, cloudRouter.AddRealm(deviceRealm, &api.RealmConfig{AutoDiscloseCaller: true, Meta: true,
+		Roles: guests}))
 	listener, err := api.NewServer(cloudRouter, cloudPolicy{}, nil).ListenQUIC(ctx, "127.0.0.1:0", nil)
 	require.NoError(t, err)
 	defer listener.Close()
-	service, err := api.ConnectInMemory(cloudRouter, cloudRealm)
-	require.NoError(t, err)
-	defer service.Close()
 	bobPublic, bobPrivate, err := auth.GenerateCryptoSignKeyPair()
 	require.NoError(t, err)
-	require.NoError(t, service.Register(procedureKeys, func(context.Context, *api.Invocation) *api.Result {
-		return api.NewResult([]any{map[string]any{
-			"authid": revokedUser, "authorized_keys": []any{bobPublic}, "authrole": roleMember,
-		}})
-	}).SendContext(ctx).Err)
+	carolPrincipal := app.CryptosignPrincipal{AuthID: keptUser, AuthorizedKeys: []string{"carol-key"},
+		AuthRole: roleMember}
+	accessList := serveAccess(ctx, t, cloudRouter,
+		app.CryptosignPrincipal{AuthID: revokedUser, AuthorizedKeys: []string{bobPublic}, AuthRole: roleMember},
+		carolPrincipal)
 
 	directory := t.TempDir()
 	access, err := app.OpenAccess(filepath.Join(directory, "revoked-access.json"))
@@ -128,9 +122,9 @@ func TestRevokedUserIsCutOff(t *testing.T) {
 	principalsPath := filepath.Join(directory, "principals.json")
 	config := &app.CloudConfig{
 		Address: listener.Address, TLSConfig: &tls.Config{ServerName: hubName, MinVersion: tls.VersionTLS13},
-		RootCertificates: [][]byte{listener.Certificate}, Realm: cloudRealm, MachineID: machineID,
+		RootCertificates: [][]byte{listener.Certificate}, MachineID: machineID,
 		CredentialsFile: credentialsPath, PrincipalsFile: principalsPath,
-		ProcedureListKeys: procedureKeys, TopicAccessRevokedFormat: "revoke.%s",
+		ProcedureListKeys: procedureKeys, TopicAccessChanged: topicChanged,
 		ICEServers:    []api.WebRTCICEServer{{URLs: []string{unreachableSTUN}}},
 		RetryInterval: 10 * time.Millisecond,
 	}
@@ -153,7 +147,7 @@ func TestRevokedUserIsCutOff(t *testing.T) {
 	defer accepted.Close()
 	require.Eventually(t, func() bool {
 		principals, err := app.ReadPrincipalsFromFile(principalsPath)
-		return err == nil && len(principals) == 1 && principals[0].AuthID == revokedUser
+		return err == nil && len(principals) == 2 && principals[0].AuthID == revokedUser
 	}, 5*time.Second, time.Millisecond)
 
 	// Callers through the Hub: Bob, and Carol, who keeps her access.
@@ -206,8 +200,7 @@ func TestRevokedUserIsCutOff(t *testing.T) {
 		}
 		followed <- err
 	})
-	require.NoError(t, service.Publish("revoke.machine").Args(revokedUser, revokedOwned).Acknowledge(true).
-		SendContext(ctx).Err)
+	accessList.set(ctx, t, carolPrincipal)
 	select {
 	case err := <-followed:
 		require.NoError(t, err, "Bob's sessions outlast what follows the revocation")
@@ -229,7 +222,7 @@ func TestRevokedUserIsCutOff(t *testing.T) {
 	require.Error(t, again.Call("com.deskconn.echo").Arg("hi").SendContext(ctx).Err)
 	time.Sleep(time.Second)
 	require.Equal(t, api.PathRouted, again.Path(), "Bob can't connect directly again")
-	require.False(t, access.Allowed(revokedOwned), "nor can his own machine")
+	require.False(t, access.Allowed(revokedUser))
 
 	requireEcho(t, carolStream)
 	require.NoError(t, carol.Call("com.deskconn.echo").Arg("hi").SendContext(ctx).Err)

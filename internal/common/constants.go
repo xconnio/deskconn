@@ -207,16 +207,13 @@ const (
 )
 
 // The caller roles of a machine's owners and admins, who may call the procedures under
-// ProcedureAdminPrefix: xconn's, for direct (P2P and standalone) callers, and
-// deskconn-router's, for cloud ones.
+// ProcedureAdminPrefix.
 const (
-	RoleOwner      = "owner"
-	RoleAdmin      = "admin"
-	CloudRoleOwner = "user:owner"
-	CloudRoleAdmin = "user:admin"
+	RoleOwner = "owner"
+	RoleAdmin = "admin"
 )
 
-// RoleMember is the caller role of a standalone machine's users other than its admins.
+// RoleMember is the caller role of a machine's users other than its owners and admins.
 const RoleMember = "member"
 
 const (

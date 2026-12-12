@@ -8,9 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	app "github.com/xconnio/deskconn/internal/connectivity"
-	api "github.com/xconnio/xconn/bindings/go"
-	"github.com/xconnio/xconn/bindings/go/auth"
-	"github.com/xconnio/xconn/bindings/go/messages"
 )
 
 const (
@@ -18,8 +15,6 @@ const (
 	userBen = "ben"
 	userCat = "cat"
 	userDan = "dan"
-
-	annMachine = "ann-machine"
 )
 
 // changes collects what an Access's OnChange is called with.
@@ -81,35 +76,4 @@ func TestAccessFollowsTheCompleteList(t *testing.T) {
 	require.True(t, access.Allowed(userBen))
 	require.True(t, access.Allowed(userCat))
 	require.True(t, access.Allowed(userDan), "someone never known isn't taken for revoked")
-}
-
-func TestRevokedUsersKeysNoLongerLetThemIn(t *testing.T) {
-	dir := t.TempDir()
-	policy := app.NewAuthenticator([]*app.CryptosignPrincipal{
-		{AuthID: userAnn, AuthRole: roleMember, AuthorizedKeys: []string{"ann-key"}},
-		{AuthID: userBen, AuthRole: roleMember, AuthorizedKeys: []string{"ben-key"}},
-		{AuthID: annMachine, AuthRole: roleMember, AuthorizedKeys: []string{"ann-machine-key"}},
-	}, filepath.Join(dir, "principals.json"))
-	access, err := app.OpenAccess(filepath.Join(dir, "revoked-access.json"))
-	require.NoError(t, err)
-
-	// Ann, and her own machine, which this one trusted for as long as she had access.
-	revoked, err := app.RevokeAccess(policy, access, api.NewEvent([]any{userAnn, annMachine}, nil, nil))
-	require.NoError(t, err)
-	require.Equal(t, []string{userAnn, annMachine}, revoked)
-	require.False(t, access.Allowed(userAnn))
-	require.False(t, access.Allowed(annMachine))
-	login := func(id, key string) error {
-		hello := messages.NewHello(deviceRealm, id, nil, nil, []string{"cryptosign"})
-		_, err := policy.Authenticate(auth.NewCryptoSignRequest(hello, key))
-		return err
-	}
-	require.Error(t, login(userAnn, "ann-key"))
-	require.Error(t, login(annMachine, "ann-machine-key"))
-	require.NoError(t, login(userBen, "ben-key"))
-	principals, err := app.ReadPrincipalsFromFile(filepath.Join(dir, "principals.json"))
-	require.NoError(t, err)
-	require.Len(t, principals, 1, "kept so")
-	_, err = app.RevokeAccess(policy, access, api.NewEvent(nil, nil, nil))
-	require.Error(t, err, "an event without a user")
 }

@@ -17,23 +17,21 @@ import (
 	"github.com/xconnio/xconn/bindings/go"
 )
 
-// The account service's procedures for who may reach a managed machine, and its invitations.
+// The cloud router's procedures for who may reach a managed machine, and its invitations.
 const (
-	procedureAccessUserList   = "com.deskconn.desktop.access.user.list"
-	procedureAccessUserUpdate = "com.deskconn.desktop.access.user.update"
-	procedureAccessUserRevoke = "com.deskconn.desktop.access.user.revoke"
+	procedureAccessList   = "io.xconn.iam.resource.access.list"
+	procedureAccessSet    = "io.xconn.iam.resource.access.set"
+	procedureAccessRevoke = "io.xconn.iam.resource.access.revoke"
 
-	procedureInvitationCreate  = "com.deskconn.desktop.invitation.user.create"
-	procedureInvitationCancel  = "com.deskconn.desktop.invitation.user.cancel"
-	procedureInvitationOutbox  = "com.deskconn.desktop.invitation.outbox.list"
-	procedureInvitationInbox   = "com.deskconn.desktop.invitation.inbox.list"
-	procedureInvitationRespond = "com.deskconn.desktop.invitation.respond"
+	procedureInviteCreate   = "io.xconn.iam.resource.invite.create"
+	procedureInviteCancel   = "io.xconn.iam.resource.invite.cancel"
+	procedureInviteSent     = "io.xconn.iam.resource.invite.sent"
+	procedureInviteReceived = "io.xconn.iam.resource.invite.received"
+	procedureInviteRespond  = "io.xconn.iam.resource.invite.respond"
 
 	headerRole = "ROLE"
 
-	invitationAccepted = "accepted"
-	invitationRejected = "rejected"
-	accessRoleOwner    = "owner"
+	accessRoleOwner = "owner"
 )
 
 // machineUserTimeout bounds each desk machine user and invitation command's calls.
@@ -325,26 +323,21 @@ type managedMachineUsers struct {
 	machine common.Machine
 }
 
-// managedAccess is one account's access to a machine, as the account service lists it.
+// managedAccess is one account's access to a machine, as the router lists it.
 type managedAccess struct {
-	ID   string `json:"id"`
-	Role string `json:"role"`
-	User struct {
-		Email string `json:"email"`
-		Name  string `json:"name"`
-	} `json:"user"`
+	Role  string `json:"role"`
+	Email string `json:"email"`
+	Name  string `json:"name"`
 }
 
-// managedInvitation is an invitation to a machine, as the account service lists those sent.
+// managedInvitation is an invitation to a machine, as the router lists those sent. Times are
+// in Unix milliseconds.
 type managedInvitation struct {
-	ID        string `json:"id"`
-	DesktopID string `json:"desktop_id"`
-	Role      string `json:"role"`
-	ExpiresAt string `json:"expires_at"`
-	Invitee   struct {
-		Email string `json:"email"`
-		Name  string `json:"name"`
-	} `json:"invitee_user"`
+	ID         string `json:"id"`
+	ResourceID string `json:"resource_id"`
+	Email      string `json:"email"`
+	Role       string `json:"role"`
+	ExpiresAt  int64  `json:"expires_at"`
 }
 
 // managedSignIn is why a managed machine's users take no keys or password here.
@@ -352,19 +345,19 @@ const managedSignIn = "managed machines' users sign in with their DeskConn accou
 
 func (users *managedMachineUsers) accesses(ctx context.Context) ([]managedAccess, error) {
 	var accesses []managedAccess
-	err := users.call(ctx, procedureAccessUserList, []any{users.machine.ID}, &accesses)
+	err := users.call(ctx, procedureAccessList, []any{users.machine.ID}, &accesses)
 	return accesses, err
 }
 
 // invitations are the pending invitations to the machine, of those the caller sent.
 func (users *managedMachineUsers) invitations(ctx context.Context) ([]managedInvitation, error) {
 	var sent []managedInvitation
-	if err := users.call(ctx, procedureInvitationOutbox, nil, &sent); err != nil {
+	if err := users.call(ctx, procedureInviteSent, nil, &sent); err != nil {
 		return nil, err
 	}
 	var invitations []managedInvitation
 	for _, invitation := range sent {
-		if invitation.DesktopID == users.machine.ID {
+		if invitation.ResourceID == users.machine.ID {
 			invitations = append(invitations, invitation)
 		}
 	}
@@ -382,10 +375,10 @@ func (users *managedMachineUsers) list(ctx context.Context) ([]string, [][]strin
 	}
 	rows := make([][]string, 0, len(accesses)+len(invitations))
 	for _, access := range accesses {
-		rows = append(rows, []string{access.User.Email, access.User.Name, access.Role, ""})
+		rows = append(rows, []string{access.Email, access.Name, access.Role, ""})
 	}
 	for _, invitation := range invitations {
-		rows = append(rows, []string{invitation.Invitee.Email, invitation.Invitee.Name, invitation.Role,
+		rows = append(rows, []string{invitation.Email, "", invitation.Role,
 			"invited, until " + formatTime(invitation.ExpiresAt)})
 	}
 	return []string{"EMAIL", "NAME", headerRole, "STATUS"}, rows, nil
@@ -403,7 +396,7 @@ func (users *managedMachineUsers) add(ctx context.Context, request userAddReques
 	if role == "" {
 		role = common.RoleMember
 	}
-	if err := users.call(ctx, procedureInvitationCreate, []any{users.machine.ID, request.who, role}, nil); err != nil {
+	if err := users.call(ctx, procedureInviteCreate, []any{users.machine.ID, request.who, role}, nil); err != nil {
 		return err
 	}
 	fmt.Printf("Invited %s to %s as %s. They get access once they accept.\n", request.who, users.machine.Name,
@@ -420,13 +413,13 @@ func (users *managedMachineUsers) remove(ctx context.Context, who string) error 
 		if access.Role == accessRoleOwner {
 			return fmt.Errorf("%s owns %s, so can't be removed from it", who, users.machine.Name)
 		}
-		if err := users.call(ctx, procedureAccessUserRevoke, []any{access.ID}, nil); err != nil {
+		if err := users.call(ctx, procedureAccessRevoke, []any{users.machine.ID, access.Email}, nil); err != nil {
 			return err
 		}
 		fmt.Printf("Removed %s from %s.\n", who, users.machine.Name)
 		return nil
 	}
-	if err := users.call(ctx, procedureInvitationCancel, []any{invitation.ID}, nil); err != nil {
+	if err := users.call(ctx, procedureInviteCancel, []any{invitation.ID}, nil); err != nil {
 		return err
 	}
 	fmt.Printf("Cancelled the invitation of %s to %s.\n", who, users.machine.Name)
@@ -445,7 +438,7 @@ func (users *managedMachineUsers) setRole(ctx context.Context, who, role string)
 	if access.Role == accessRoleOwner {
 		return fmt.Errorf("%s owns %s: the owner's role doesn't change", who, users.machine.Name)
 	}
-	if err := users.call(ctx, procedureAccessUserUpdate, []any{access.ID, role}, nil); err != nil {
+	if err := users.call(ctx, procedureAccessSet, []any{users.machine.ID, access.Email, role}, nil); err != nil {
 		return err
 	}
 	fmt.Printf("%s is now %s of %s.\n", who, withArticle(role), users.machine.Name)
@@ -459,7 +452,7 @@ func (users *managedMachineUsers) find(ctx context.Context, who string) (*manage
 		return nil, nil, err
 	}
 	for i := range accesses {
-		if strings.EqualFold(accesses[i].User.Email, who) {
+		if strings.EqualFold(accesses[i].Email, who) {
 			return &accesses[i], nil, nil
 		}
 	}
@@ -468,7 +461,7 @@ func (users *managedMachineUsers) find(ctx context.Context, who string) (*manage
 		return nil, nil, err
 	}
 	for i := range invitations {
-		if strings.EqualFold(invitations[i].Invitee.Email, who) {
+		if strings.EqualFold(invitations[i].Email, who) {
 			return nil, &invitations[i], nil
 		}
 	}
@@ -480,9 +473,8 @@ func (users *managedMachineUsers) call(ctx context.Context, procedure string, ar
 	return callCloud(ctx, users.session, procedure, args, into)
 }
 
-// callCloud calls the account service's procedure with args, decoding what it returns into
-// into, if it's not nil. The account service takes a request's required fields as arguments,
-// in the order its model has them, and only optional ones as keyword arguments.
+// callCloud calls procedure on the cloud with args, decoding what it returns into into, if it's
+// not nil.
 func callCloud(ctx context.Context, session *xconn.Session, procedure string, args []any, into any) error {
 	result := session.Call(procedure).Args(args...).SendContext(ctx)
 	if result.Err != nil {
@@ -531,32 +523,24 @@ func withArticle(role string) string {
 	return "a " + role
 }
 
-// formatTime is an RFC 3339 time as a short local time, or as it is if it isn't one.
-func formatTime(value string) string {
-	t, err := time.Parse(time.RFC3339Nano, value)
-	if err != nil {
-		return value
-	}
-	return t.Local().Format("2006-01-02 15:04")
+// formatTime is a time in Unix milliseconds as a short local time.
+func formatTime(unixMilli int64) string {
+	return time.UnixMilli(unixMilli).Local().Format("2006-01-02 15:04")
 }
 
-// receivedInvitation is an invitation to a machine, as the account service lists those received.
+// receivedInvitation is an invitation to a machine, as the router lists those received.
 type receivedInvitation struct {
-	ID        string `json:"id"`
-	Role      string `json:"role"`
-	ExpiresAt string `json:"expires_at"`
-	Desktop   struct {
-		Name string `json:"name"`
-	} `json:"desktop"`
-	Inviter struct {
-		Email string `json:"email"`
-	} `json:"inviter"`
+	ID           string `json:"id"`
+	Role         string `json:"role"`
+	ExpiresAt    int64  `json:"expires_at"`
+	ResourceName string `json:"resource_name"`
+	InviterEmail string `json:"inviter_email"`
 }
 
 // receivedInvitations are the signed-in user's pending invitations.
 func receivedInvitations(ctx context.Context, session *xconn.Session) ([]receivedInvitation, error) {
 	var invitations []receivedInvitation
-	err := callCloud(ctx, session, procedureInvitationInbox, nil, &invitations)
+	err := callCloud(ctx, session, procedureInviteReceived, nil, &invitations)
 	return invitations, err
 }
 
@@ -579,7 +563,7 @@ func listInvitations(cfgDirectory string) error {
 	table := tablewriter.NewWriter(os.Stdout)
 	table.Header([]string{"ID", "FROM", "MACHINE", headerRole, "EXPIRES"})
 	for _, invitation := range invitations {
-		_ = table.Append([]any{deskconn.ShortID(invitation.ID), invitation.Inviter.Email, invitation.Desktop.Name,
+		_ = table.Append([]any{deskconn.ShortID(invitation.ID), invitation.InviterEmail, invitation.ResourceName,
 			invitation.Role, formatTime(invitation.ExpiresAt)})
 	}
 	if err := table.Render(); err != nil {
@@ -607,15 +591,11 @@ func respondInvitation(cfgDirectory, id string, accept bool) error {
 		return err
 	}
 
-	status := invitationRejected
-	if accept {
-		status = invitationAccepted
-	}
-	if err := callCloud(ctx, session, procedureInvitationRespond, []any{invitation.ID, status}, nil); err != nil {
+	if err := callCloud(ctx, session, procedureInviteRespond, []any{invitation.ID, accept}, nil); err != nil {
 		return err
 	}
 	if !accept {
-		fmt.Printf("Declined the invitation to %s.\n", invitation.Desktop.Name)
+		fmt.Printf("Declined the invitation to %s.\n", invitation.ResourceName)
 		return nil
 	}
 	cached, _ := common.MachinesFromCfg(cfgDirectory)
@@ -625,11 +605,11 @@ func respondInvitation(cfgDirectory, id string, accept bool) error {
 	}
 	if err != nil {
 		fmt.Printf("Accepted: you're %s of %s. desk ls --refresh lists it.\n", withArticle(invitation.Role),
-			invitation.Desktop.Name)
+			invitation.ResourceName)
 		return nil //nolint:nilerr // accepted all the same
 	}
 	fmt.Printf("Accepted: you're %s of %s, which now shows in desk ls.\n", withArticle(invitation.Role),
-		invitation.Desktop.Name)
+		invitation.ResourceName)
 	return nil
 }
 

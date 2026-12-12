@@ -287,12 +287,12 @@ func TestShareProcedures(t *testing.T) {
 		AuthTokenHash: keys.AuthTokenHash, ContentKey: keys.ContentKey}
 
 	// Only the machine's owners and admins share it.
-	_, err = rig.add(t, "user:member", add)
+	_, err = rig.add(t, common.RoleMember, add)
 	require.ErrorContains(t, err, common.ErrNotAuthorized)
 
 	// With Files off, nothing is looked up: a missing path isn't told apart from one that exists.
 	setFiles := func(enabled bool) {
-		caller, err := connectAs(rig.remote, "remote", "owner@example.com", common.CloudRoleOwner)
+		caller, err := connectAs(rig.remote, "remote", "owner@example.com", common.RoleOwner)
 		require.NoError(t, err)
 		defer caller.Close()
 		require.NoError(t, setApp(caller, "files", enabled))
@@ -300,13 +300,13 @@ func TestShareProcedures(t *testing.T) {
 	setFiles(false)
 	missing := add
 	missing.ID, missing.Path = newShareID(t), filepath.Join(filepath.Dir(path), "missing.pdf")
-	_, err = rig.add(t, common.CloudRoleOwner, missing)
+	_, err = rig.add(t, common.RoleOwner, missing)
 	require.ErrorContains(t, err, common.ErrNotAuthorized)
-	_, err = rig.add(t, common.CloudRoleOwner, add)
+	_, err = rig.add(t, common.RoleOwner, add)
 	require.ErrorContains(t, err, common.ErrNotAuthorized)
 	setFiles(true)
 
-	added, err := rig.add(t, common.CloudRoleOwner, add)
+	added, err := rig.add(t, common.RoleOwner, add)
 	require.NoError(t, err)
 	require.Equal(t, common.ShareAdded{ContentType: "file", Name: "report.pdf", Size: 12}, added)
 
@@ -330,14 +330,14 @@ func TestShareProcedures(t *testing.T) {
 		5*time.Second, 20*time.Millisecond)
 
 	// share.remove: for who added the share only.
-	_, err = rig.encryptedCall(t, "owner@example.com", "user:member", common.ProcedureShareRemove, id)
+	_, err = rig.encryptedCall(t, "owner@example.com", common.RoleMember, common.ProcedureShareRemove, id)
 	require.ErrorContains(t, err, common.ErrNotAuthorized)
-	_, err = rig.encryptedCall(t, "other@example.com", common.CloudRoleAdmin, common.ProcedureShareRemove, id)
+	_, err = rig.encryptedCall(t, "other@example.com", common.RoleAdmin, common.ProcedureShareRemove, id)
 	require.ErrorContains(t, err, common.ErrNotAuthorized)
-	_, err = rig.encryptedCall(t, "owner@example.com", common.CloudRoleAdmin, common.ProcedureShareRemove, id)
+	_, err = rig.encryptedCall(t, "owner@example.com", common.RoleAdmin, common.ProcedureShareRemove, id)
 	require.NoError(t, err)
 	// Or as is, as the web app calls it.
-	plain, err := connectAs(rig.remote, "remote", "owner@example.com", common.CloudRoleAdmin)
+	plain, err := connectAs(rig.remote, "remote", "owner@example.com", common.RoleAdmin)
 	require.NoError(t, err)
 	defer plain.Close()
 	require.NoError(t, plain.Call(common.ProcedureShareRemove).Args(id).Send().Err)

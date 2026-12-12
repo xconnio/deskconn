@@ -56,6 +56,21 @@ func EnsureCredentials(ctx context.Context, path string) (*Credentials, error) {
 	}
 }
 
+// credentialsStill reports whether path still holds these credentials: false once it's removed
+// or replaced. Other read errors count as still, so they don't detach the machine.
+func credentialsStill(path string, credentials *Credentials) bool {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false
+	}
+	var current Credentials
+	if err != nil || json.Unmarshal(data, &current) != nil {
+		return true
+	}
+	return current.Realm == credentials.Realm && current.AuthID == credentials.AuthID &&
+		current.PrivateKey == credentials.PrivateKey
+}
+
 func writePrivateJSON(path string, value any) error {
 	data, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {

@@ -9,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	api "github.com/xconnio/xconn/bindings/go"
 	"github.com/xconnio/xconn/bindings/go/auth"
 )
 
@@ -25,11 +24,10 @@ type CryptosignPrincipal struct {
 type Authenticator struct {
 	mu         sync.Mutex
 	principals map[string]CryptosignPrincipal
-	path       string
 }
 
-func NewAuthenticator(principals []*CryptosignPrincipal, path string) *Authenticator {
-	policy := &Authenticator{path: path}
+func NewAuthenticator(principals []*CryptosignPrincipal) *Authenticator {
+	policy := &Authenticator{}
 	policy.SetPrincipals(principals)
 	return policy
 }
@@ -83,26 +81,6 @@ func WritePrincipalsToFile(path string, principals []*CryptosignPrincipal) error
 	return writePrivateJSON(path, principals)
 }
 
-func (a *Authenticator) persistLocked() error {
-	if a.path == "" {
-		return nil
-	}
-	principals := make([]CryptosignPrincipal, 0, len(a.principals))
-	for _, principal := range a.principals {
-		principals = append(principals, principal)
-	}
-	slices.SortFunc(principals, func(left, right CryptosignPrincipal) int {
-		if left.AuthID < right.AuthID {
-			return -1
-		}
-		if left.AuthID > right.AuthID {
-			return 1
-		}
-		return 0
-	})
-	return writePrivateJSON(a.path, principals)
-}
-
 // authIDs are the identities with an entry.
 func (a *Authenticator) authIDs() []string {
 	a.mu.Lock()
@@ -116,110 +94,4 @@ func (a *Authenticator) role(authID string) (string, bool) {
 	defer a.mu.Unlock()
 	principal, exists := a.principals[authID]
 	return principal.AuthRole, exists
-}
-
-// setRole gives role to those of authIDs with an entry, and returns whose role it changed.
-func (a *Authenticator) setRole(role string, authIDs []string) ([]string, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	var changed []string
-	for _, id := range authIDs {
-		principal, exists := a.principals[id]
-		if !exists || principal.AuthRole == role {
-			continue
-		}
-		principal.AuthRole = role
-		a.principals[id] = principal
-		changed = append(changed, id)
-	}
-	if len(changed) == 0 {
-		return nil, nil
-	}
-	return changed, a.persistLocked()
-}
-
-// removePrincipal removes authID and all its keys.
-func (a *Authenticator) removePrincipal(authID string) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	delete(a.principals, authID)
-	return a.persistLocked()
-}
-
-// addKey adds the key event names, and returns whose it is.
-func (a *Authenticator) addKey(event *api.Event) (string, error) {
-	id, err := event.ArgString(0)
-	if err != nil {
-		return "", err
-	}
-	key, err := event.ArgString(1)
-	if err != nil {
-		return "", err
-	}
-	role, err := event.ArgString(2)
-	if err != nil {
-		return "", err
-	}
-	// Login keys come with their expiry; other keys, and keys from older account services, don't.
-	var expiresAt int64
-	expires := event.ArgsLen() > 3
-	if expires {
-		if expiresAt, err = event.ArgInt64(3); err != nil {
-			return "", err
-		}
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	principal := a.principals[id]
-	principal.AuthID, principal.AuthRole = id, role
-	known := slices.Contains(principal.AuthorizedKeys, key)
-	if !known {
-		principal.AuthorizedKeys = append(principal.AuthorizedKeys, key)
-	}
-	// As in the account service, a key added without an expiry never expires, and one added
-	// twice with an expiry expires last.
-	previous, expiring := principal.KeyExpiresAt[key]
-	switch {
-	case !expires:
-		delete(principal.KeyExpiresAt, key)
-	case !known || expiring:
-		if principal.KeyExpiresAt == nil {
-			principal.KeyExpiresAt = map[string]int64{}
-		}
-		principal.KeyExpiresAt[key] = max(previous, expiresAt)
-	}
-	a.principals[id] = principal
-	return id, a.persistLocked()
-}
-
-func (a *Authenticator) removeKeys(event *api.Event) error {
-	var removed map[string][]string
-	value, err := event.ArgDict(0)
-	if err != nil {
-		return err
-	}
-	if err := value.Decode(&removed); err != nil {
-		return err
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for id, keys := range removed {
-		principal, exists := a.principals[id]
-		if !exists {
-			continue
-		}
-		principal.AuthorizedKeys = slices.DeleteFunc(
-			principal.AuthorizedKeys,
-			func(key string) bool { return slices.Contains(keys, key) },
-		)
-		for _, key := range keys {
-			delete(principal.KeyExpiresAt, key)
-		}
-		if len(principal.AuthorizedKeys) == 0 {
-			delete(a.principals, id)
-		} else {
-			a.principals[id] = principal
-		}
-	}
-	return a.persistLocked()
 }

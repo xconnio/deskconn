@@ -12,6 +12,7 @@ import (
 	xconnd "github.com/xconnio/deskconn/internal/connectivity"
 	"github.com/xconnio/deskconn/internal/userd"
 	"github.com/xconnio/xconn/bindings/go"
+	"github.com/xconnio/xconn/bindings/go/protocol"
 	"github.com/xconnio/xconn/bindings/go/serializers"
 )
 
@@ -95,8 +96,8 @@ func TestStandaloneMachineUsers(t *testing.T) {
 	require.EqualError(t, err, "only lab's admins may manage its users")
 }
 
-// fakeAccountService serves the account service's access and invitation procedures for one
-// machine, as their responses look.
+// fakeAccountService serves the router's access and invitation procedures for one machine, as
+// their responses look.
 type fakeAccountService struct {
 	mu          sync.Mutex
 	accesses    []map[string]any
@@ -111,37 +112,39 @@ const (
 	bobEmail      = "bob@example.com"
 	carolEmail    = "carol@example.com"
 	dave          = "dave"
-	aliceAccess   = "access-alice"
 	fieldName     = "name"
 	laptopName    = "laptop"
 	eve           = "eve"
 	fieldRole     = "role"
 	fieldEmail    = "email"
-	fieldDesktop  = "desktop_id"
+	fieldResource = "resource_id"
+	// inviteExpiry is when the invitation to bob expires, in Unix milliseconds.
+	inviteExpiry = int64(1796860800000)
 )
 
 func startFakeAccountService(t *testing.T) (*fakeAccountService, *xconn.Session) {
 	t.Helper()
 	const realm = "cloud"
-	router, err := xconnd.NewDeviceRouter(realm)
+	router, err := xconn.NewRouter(nil)
 	require.NoError(t, err)
 	t.Cleanup(router.Close)
+	require.NoError(t, router.AddRealm(realm, &xconn.RealmConfig{AutoDiscloseCaller: true, Roles: []xconn.RealmRole{
+		{Name: accessRoleOwner, Permissions: []xconn.Permission{
+			{URI: "io.xconn.iam.", MatchPolicy: protocol.MatchPrefix, AllowCall: true}}},
+	}}))
 	backend, err := xconn.ConnectInMemory(router, realm)
 	require.NoError(t, err)
 
 	service := &fakeAccountService{
 		accesses: []map[string]any{
-			{"id": "access-owner", fieldRole: accessRoleOwner,
-				"user": map[string]any{fieldEmail: ownerEmail, fieldName: "Owner"}},
-			{"id": aliceAccess, fieldRole: common.RoleMember,
-				"user": map[string]any{fieldEmail: aliceEmail, fieldName: "Alice"}},
+			{fieldResource: testDesktopID, fieldRole: accessRoleOwner, fieldEmail: ownerEmail, fieldName: "Owner"},
+			{fieldResource: testDesktopID, fieldRole: common.RoleMember, fieldEmail: aliceEmail, fieldName: "Alice"},
 		},
 		invitations: []map[string]any{
-			{"id": "invite-bob", fieldDesktop: testDesktopID, fieldRole: common.RoleAdmin,
-				"expires_at":   "2026-12-10T00:00:00Z",
-				"invitee_user": map[string]any{fieldEmail: bobEmail, fieldName: "Bob"}},
-			{"id": "invite-other", fieldDesktop: "another-machine", fieldRole: common.RoleMember,
-				"invitee_user": map[string]any{fieldEmail: carolEmail}},
+			{"id": "invite-bob", fieldResource: testDesktopID, fieldRole: common.RoleAdmin,
+				"expires_at": inviteExpiry, fieldEmail: bobEmail},
+			{"id": "invite-other", fieldResource: "another-machine", fieldRole: common.RoleMember,
+				fieldEmail: carolEmail},
 		},
 		calls: map[string][]any{},
 	}
@@ -149,7 +152,6 @@ func startFakeAccountService(t *testing.T) (*fakeAccountService, *xconn.Session)
 		require.NoError(t, backend.Register(procedure, func(_ context.Context, inv *xconn.Invocation) *xconn.Result {
 			service.mu.Lock()
 			defer service.mu.Unlock()
-			// As the account service: a request's required fields are arguments.
 			if len(inv.Kwargs()) > 0 {
 				return xconn.NewResultError("wamp.error.invalid_arguments", "expected 0 keyword arguments")
 			}
@@ -157,15 +159,15 @@ func startFakeAccountService(t *testing.T) (*fakeAccountService, *xconn.Session)
 			return xconn.NewResult(result()...)
 		}).Send().Err)
 	}
-	handle(procedureAccessUserList, func() []any { return toAny(service.accesses) })
-	handle(procedureInvitationOutbox, func() []any { return toAny(service.invitations) })
-	for _, procedure := range []string{procedureInvitationCreate, procedureInvitationCancel,
-		procedureAccessUserRevoke, procedureAccessUserUpdate} {
+	handle(procedureAccessList, func() []any { return []any{toAny(service.accesses)} })
+	handle(procedureInviteSent, func() []any { return []any{toAny(service.invitations)} })
+	for _, procedure := range []string{procedureInviteCreate, procedureInviteCancel,
+		procedureAccessRevoke, procedureAccessSet} {
 		handle(procedure, func() []any { return nil })
 	}
-	handle(procedureInvitationInbox, func() []any {
-		return []any{map[string]any{"id": "0a1b2c3d-1111", fieldRole: common.RoleMember,
-			"desktop": map[string]any{"name": laptopName}, "inviter": map[string]any{fieldEmail: ownerEmail}}}
+	handle(procedureInviteReceived, func() []any {
+		return []any{[]any{map[string]any{"id": "0a1b2c3d-1111", fieldRole: common.RoleMember,
+			"resource_name": laptopName, "inviter_email": ownerEmail}}}
 	})
 	return service, connectAs(t, router, realm, ownerEmail, accessRoleOwner)
 }
@@ -195,24 +197,24 @@ func TestManagedMachineUsers(t *testing.T) {
 	require.Len(t, rows, 3, "the accesses, and the invitations to this machine")
 	require.Equal(t, []string{ownerEmail, "Owner", "owner", ""}, rows[0])
 	require.Equal(t, bobEmail, rows[2][0])
-	require.Equal(t, "invited, until "+formatTime("2026-12-10T00:00:00Z"), rows[2][3])
+	require.Equal(t, "invited, until "+formatTime(inviteExpiry), rows[2][3])
 
 	require.NoError(t, users.add(ctx, userAddRequest{who: carolEmail}))
 	require.Equal(t, []any{testDesktopID, carolEmail, common.RoleMember},
-		service.called(procedureInvitationCreate), "a member by default")
+		service.called(procedureInviteCreate), "a member by default")
 	require.NoError(t, users.add(ctx, userAddRequest{who: "dave@example.com", role: common.RoleAdmin}))
-	require.Equal(t, common.RoleAdmin, service.called(procedureInvitationCreate)[2])
+	require.Equal(t, common.RoleAdmin, service.called(procedureInviteCreate)[2])
 
 	require.NoError(t, users.remove(ctx, "ALICE@example.com"))
-	require.Equal(t, []any{aliceAccess}, service.called(procedureAccessUserRevoke))
+	require.Equal(t, []any{testDesktopID, aliceEmail}, service.called(procedureAccessRevoke))
 	require.NoError(t, users.remove(ctx, bobEmail))
-	require.Equal(t, []any{"invite-bob"}, service.called(procedureInvitationCancel),
+	require.Equal(t, []any{"invite-bob"}, service.called(procedureInviteCancel),
 		"a pending invitation is cancelled")
 	require.ErrorContains(t, users.remove(ctx, ownerEmail), "owns laptop")
 	require.ErrorContains(t, users.remove(ctx, "nobody@example.com"), "has no access to laptop")
 
 	require.NoError(t, users.setRole(ctx, aliceEmail, common.RoleAdmin))
-	require.Equal(t, []any{aliceAccess, common.RoleAdmin}, service.called(procedureAccessUserUpdate))
+	require.Equal(t, []any{testDesktopID, aliceEmail, common.RoleAdmin}, service.called(procedureAccessSet))
 	require.ErrorContains(t, users.setRole(ctx, bobEmail, common.RoleMember), "hasn't accepted their invitation yet")
 	require.ErrorContains(t, users.setRole(ctx, ownerEmail, common.RoleMember), "owner's role doesn't change")
 
@@ -227,8 +229,8 @@ func TestManagedMachineUsers(t *testing.T) {
 	invitations, err := receivedInvitations(ctx, session)
 	require.NoError(t, err)
 	require.Len(t, invitations, 1)
-	require.Equal(t, laptopName, invitations[0].Desktop.Name)
-	require.Equal(t, ownerEmail, invitations[0].Inviter.Email, "who sent it")
+	require.Equal(t, laptopName, invitations[0].ResourceName)
+	require.Equal(t, ownerEmail, invitations[0].InviterEmail, "who sent it")
 }
 
 func TestFindInvitation(t *testing.T) {

@@ -15,7 +15,6 @@ import (
 
 	"github.com/xconnio/deskconn/internal/common"
 	"github.com/xconnio/deskconn/internal/deskconn"
-	"github.com/xconnio/deskconn/internal/notify"
 	"github.com/xconnio/xconn/bindings/go"
 	"github.com/xconnio/xconn/bindings/go/auth"
 )
@@ -32,6 +31,10 @@ type fakeCloud struct {
 	keys     map[string]string // public key -> authid
 	machines []common.Machine
 	deny     bool // the user denies logins in the browser
+	// cutOff: deleting a key ends the session that asked before its answer, as the router does.
+	cutOff bool
+	// lost: the delete fails before it's done, and the session stays.
+	lost bool
 }
 
 func (*fakeCloud) Methods() []auth.Method {
@@ -73,10 +76,17 @@ func (f *fakeCloud) cloud() *deskconn.Cloud {
 		Name: func(session *xconn.Session) (string, error) {
 			return "Alice " + session.Details().AuthID(), nil
 		},
-		Logout: func(_ *xconn.Session, publicKey string) error {
+		Logout: func(session *xconn.Session, publicKey string) error {
 			f.Lock()
 			defer f.Unlock()
+			if f.lost {
+				return errors.New("xconn: call timed out")
+			}
 			delete(f.keys, publicKey)
+			if f.cutOff {
+				_ = session.Leave()
+				return errors.New("xconn: connection closed")
+			}
 			return nil
 		},
 		Machines: func(*xconn.Session) ([]common.Machine, error) {
@@ -189,7 +199,17 @@ func TestCloudWithoutAccountService(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, machines)
 
-	require.NoError(t, deskconn.Logout(context.Background(), cfgDirectory))
+	f.Lock()
+	f.lost = true
+	f.Unlock()
+	require.Error(t, deskconn.Logout(context.Background(), cfgDirectory), "a failed delete isn't taken for a revocation")
+	_, _, err = common.ReadCredentials(cfgDirectory)
+	require.NoError(t, err, "the key is kept")
+	f.Lock()
+	f.lost, f.cutOff = false, true
+	f.Unlock()
+	require.NoError(t, deskconn.Logout(context.Background(), cfgDirectory),
+		"the key is gone, though the answer was cut off")
 	_, _, err = common.ReadCredentials(cfgDirectory)
 	require.Error(t, err)
 	f.Lock()
@@ -198,27 +218,14 @@ func TestCloudWithoutAccountService(t *testing.T) {
 }
 
 func TestCloudDaemonConfig(t *testing.T) {
-	deskconn.SetCloud(&deskconn.Cloud{
-		ProcedureListKeys:     "my.keys.list",
-		TopicKeyAddedFormat:   "my.%s.key.add",
-		TopicKeyRemovedFormat: "my.%s.key.remove",
-		TopicDetachFormat:     "my.%s.detach",
-		ProcedureNotifyFormat: "my.%s.notify",
-		NotifyCallerRole:      "my:service",
-	})
+	deskconn.SetCloud(&deskconn.Cloud{ProcedureListKeys: "my.keys.list", TopicAccessChanged: "my.keys.on_change"})
 	t.Cleanup(func() { deskconn.SetCloud(nil) })
 	setTestHome(t)
-	show := func(context.Context, notify.Notification) error { return nil }
 
-	config, err := deskconn.DaemonCloudConfig(t.TempDir(), show)
+	config, err := deskconn.DaemonCloudConfig(t.TempDir())
 	require.NoError(t, err)
 	require.Equal(t, "my.keys.list", config.ProcedureListKeys)
-	require.Equal(t, "my.%s.key.add", config.TopicKeyAddedFormat)
-	require.Equal(t, "my.%s.key.remove", config.TopicKeyRemovedFormat)
-	require.Equal(t, "my.%s.detach", config.TopicDetachFormat)
-	require.Equal(t, "my.%s.notify", config.ProcedureNotifyFormat)
-	require.Equal(t, "my:service", config.NotifyCallerRole)
-	require.NotNil(t, config.OnNotify)
+	require.Equal(t, "my.keys.on_change", config.TopicAccessChanged)
 }
 
 func TestCloudNotConfigured(t *testing.T) {
