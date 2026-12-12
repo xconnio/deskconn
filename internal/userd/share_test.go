@@ -28,7 +28,7 @@ type allowAll struct{}
 
 func (allowAll) Authorize(xconn.BaseSession, messages.Message) (bool, error) { return true, nil }
 
-// shareService fakes deskconn-share on the cloud realm: it authorizes every download, and
+// shareService fakes deskconn-services' shares on the cloud realm: it authorizes every download, and
 // records the calls.
 type shareService struct {
 	mu            sync.Mutex
