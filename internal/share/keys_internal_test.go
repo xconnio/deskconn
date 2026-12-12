@@ -8,7 +8,7 @@ import (
 	"github.com/xconnio/deskconn/internal/common"
 )
 
-// The vectors in deskconn-share's SPEC.md (and its tests/test_keys.py).
+// The vectors in deskconn-services' docs/shares.md (and its tests/test_share_keys.py).
 func TestShareKeyVectors(t *testing.T) {
 	secret := make([]byte, 32)
 	id := make([]byte, 16)

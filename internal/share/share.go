@@ -1,5 +1,5 @@
 // Package share is sharing through share.deskconn.com: a share's link and keys, making one from
-// the CLI, and a machine's store and serving of what it shares (see deskconn-share's SPEC.md).
+// the CLI, and a machine's store and serving of what it shares (see deskconn-services' docs/shares.md).
 // What client, machine and share site exchange is in common/share.go.
 package share
 
@@ -14,7 +14,7 @@ const (
 	URL = "https://share.deskconn.com"
 	// MaxSecret bounds a secret share's secret, in bytes.
 	MaxSecret = 64 * 1024
-	// ErrNotFound is deskconn-share's error for a share that doesn't exist or isn't served here.
+	// ErrNotFound is the share service's error for a share that doesn't exist or isn't served here.
 	ErrNotFound = "io.xconn.error.share_not_found"
 
 	// downloadLimit bounds one download: one downloader's WAMP session.
