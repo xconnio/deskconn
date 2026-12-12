@@ -47,8 +47,6 @@ realms:
         # The share site: redeeming its sign-in code, and a public link's lookup by its ticket.
         - {uri: com.deskconn.share.signin.redeem, match: exact, allow: [call]}
         - {uri: com.deskconn.share.info, match: exact, allow: [call]}
-      'xconnio:deskconn:ci':
-        - {uri: com.deskconn.app.update, match: exact, allow: [call]}
       # A password sign-in: may only exchange an emailed code for a key.
       'user:cra':
         - {uri: io.xconn.iam.account.login, allow: [call]}
@@ -61,9 +59,7 @@ realms:
       'user:cryptosign':
         - {uri: io.xconn.iam., allow: [call]}
         - {uri: com.deskconn.webrtc., allow: [call, register, subscribe, publish]}
-        - {uri: com.deskconn.organization., allow: [call]}
         - {uri: com.deskconn.account.login.cli., allow: [call]}
-        - {uri: com.deskconn.app., allow: [call]}
         # Not share.verify, authorize, release or sync: those are the router's and machines'.
         - {uri: com.deskconn.share.create, match: exact, allow: [call]}
         - {uri: com.deskconn.share.list, match: exact, allow: [call]}
@@ -78,8 +74,6 @@ realms:
          authorized_keys: [f71727af7b6fa2007d59253486a4dd24d9c18df64a1f5dfa17785530214ec781]}
       - {authid: deskconn-mobile-app, role: 'xconnio:deskconn:app:mobile',
          authorized_keys: [c318732cd9dadb040ce79dc2559bfb7d7de8187d10d14b62393261e6cae1c216]}
-      - {authid: deskconn-ci, role: 'xconnio:deskconn:ci',
-         authorized_keys: [af12b0d04d8e2e468e31115d6c7ca665ff39d7dd78455ae2e3f73f61962e16bb]}
 
 # Accounts and their machines, each machine served in its own realm.
 iam:

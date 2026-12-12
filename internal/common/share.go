@@ -3,7 +3,7 @@ package common
 import "time"
 
 // Shares: a file, folder or secret on a machine, downloaded through share.deskconn.com while the
-// machine is online. The account service (deskconn-management) keeps who may download what and
+// machine is online. The cloud service (deskconn-services) keeps who may download what and
 // when; the content never leaves the machine except to a downloader.
 
 // On the machine realm.
