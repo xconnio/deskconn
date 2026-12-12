@@ -1,16 +1,14 @@
 # Self-hosting
 
-Run your own cloud (Hub, management service, web app and database) locally with the Docker Compose setup in
-[`docker/`](../docker), then build `deskconn` pointed at it.
+Run your own cloud, then build `deskconn` pointed at it.
 
-### 1. Start the stack
+### 1. Run the cloud
 
-```bash
-cd docker
-make setup
-make run
-cd ..
-```
+- **Router:** [XConn](https://github.com/xconnio/xconn) with [`deploy/cloud-router/router.yaml`](../deploy/cloud-router/router.yaml).
+  Point its certificate and `iam.store` paths at local files, and replace the authorized keys with your own.
+- **Service:** [deskconn-services](https://github.com/xconnio/deskconn-services), with its own SQLite database.
+  With `X_DEBUG=true` it logs one-time passwords instead of emailing them.
+- **Web app:** [deskconn-web](https://github.com/xconnio/deskconn-web), for sign-up and approving logins.
 
 ### 2. Build the binaries against it
 
@@ -18,9 +16,9 @@ cd ..
 make build CLOUD_QUIC_ADDRESS=127.0.0.1:8081   # builds bin/deskconn and bin/desk
 ```
 
-`CLOUD_QUIC_ADDRESS` is the Hub's QUIC address, baked in as the default. For a stack on another machine, use its
-`host:port`. Local addresses (`127.0.0.1`, `localhost`, `::1`) skip TLS verification, because the local Hub uses a
-self-signed certificate; any other host needs a Hub certificate the client trusts.
+`CLOUD_QUIC_ADDRESS` is the router's QUIC address, baked in as the default. For a stack on another machine, use its
+`host:port`. Local addresses (`127.0.0.1`, `localhost`, `::1`) skip TLS verification, because the local router uses a
+self-signed certificate; any other host needs a router certificate the client trusts.
 
 Setting `DESKCONN_CLOUD_QUIC_ADDRESS` at runtime overrides the built-in address without rebuilding:
 
@@ -47,12 +45,7 @@ Environment=DESKCONN_TURN_PASSWORD=<password>
 
 ### 3. Create an account and attach
 
-Sign up at http://localhost:3000/register. The stack prints one-time passwords to its logs instead of emailing them
-(the Compose service and images still use the old `account-service` name):
-
-```bash
-docker compose logs -f account-service   # in docker/
-```
+Sign up in your web app; the one-time password is in the service's log.
 
 Then follow [Getting started](../README.md#getting-started) from step 2 with the binaries from `bin/`, and run the daemon in the
 foreground:

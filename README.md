@@ -49,8 +49,9 @@ Direct connections currently use WebRTC.
 
 This repository contains the `desk` CLI and machine daemon in one executable,
 plus the `appkit` package used by external applications.
-The [Hub](https://github.com/xconnio/deskconn-hub),
-[management service](https://github.com/xconnio/deskconn-management),
+The cloud router runs [XConn](https://github.com/xconnio/xconn) with
+[`deploy/cloud-router`](deploy/cloud-router). The
+[cloud service](https://github.com/xconnio/deskconn-services),
 [web client](https://github.com/xconnio/deskconn-web), and
 [mobile client](https://github.com/xconnio/deskconn-mobile) live in separate
 repositories.
@@ -129,8 +130,7 @@ need `ffmpeg` and `pdftocairo` (poppler-utils) here, as in the Files app.
 
 - [Standalone mode](docs/standalone.md): serve a machine directly using configured
   users, without an account or the Hub.
-- [Self-hosting](docs/self-hosting.md): run the Hub, management service, web app,
-  and database with Docker Compose.
+- [Self-hosting](docs/self-hosting.md): run your own router, cloud service and web app.
 - [Adding an app](docs/apps.md): expose local application procedures and build
   manifest-based interfaces.
 
@@ -149,4 +149,4 @@ make lint
 
 On Linux and macOS, `make build` produces `bin/deskconn` and `bin/desk`; on Windows,
 it produces `bin/deskconn.exe`. See the [self-hosting guide](docs/self-hosting.md)
-to build against a local Hub.
+to build against your own router.
