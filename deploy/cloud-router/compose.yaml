@@ -13,6 +13,11 @@ services:
     command: ["router", "start", "--config", "/cloud-router/router.yaml"]
     restart: unless-stopped
     stop_grace_period: 3s
+    # For App Store review, set XCONN_IAM_REVIEW_EMAIL and XCONN_IAM_REVIEW_CODE
+    # in router.env on the VPS only. Recreate the container after changing them.
+    env_file:
+      - path: ./router.env
+        required: false
     ports:
       - "8081:8081/udp"
       - "8082:8082/udp"
