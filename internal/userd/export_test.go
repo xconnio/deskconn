@@ -29,6 +29,12 @@ func (c *Capabilities) AddExternal(sessionID uint64, apps []*App) error {
 	return c.c.addExternal(sessionID, apps)
 }
 func (c *Capabilities) RemoveExternal(sessionID uint64) { c.c.removeExternal(sessionID) }
+func (c *Capabilities) Enabled(id string) bool          { return c.c.enabled(id) }
+func (c *Capabilities) SetMany(states map[string]bool) error {
+	c.c.Lock()
+	defer c.c.Unlock()
+	return c.c.setMany(states)
+}
 
 // Test-only access to unexported stream handlers and shell session state, for the
 // package's external tests.

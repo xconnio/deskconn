@@ -300,6 +300,7 @@ func TestGitShowNoCommits(t *testing.T) {
 }
 
 const (
+	filesApp      = "files"
 	codeReviewApp = "code-review"
 	textEditorApp = "text-editor"
 )
@@ -326,7 +327,7 @@ func TestCodeReviewApp(t *testing.T) {
 	writeRepoFile(t, filepath.Join(dir, "a.txt"), "v2")
 
 	callee, caller := setupManager(t)
-	d := userd.NewDeskconn(false, t.TempDir())
+	d := disabledDeskconn(t.TempDir())
 	require.NoError(t, d.Register(callee))
 	reviewProcedures := []string{common.ProcedureGitLog, common.ProcedureGitBranch,
 		common.ProcedureGitCommitFiles, common.ProcedureGitShow}

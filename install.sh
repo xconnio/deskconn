@@ -1,6 +1,22 @@
 #!/bin/bash
 set -e
 
+# Every app and feature starts on. --minimal starts a machine that wasn't set up yet with
+# them all off, for 'desk setup' to turn on what it should serve:
+#   curl -fsSL https://get.deskconn.com/install.sh | sh -s -- --minimal
+MINIMAL=""
+for arg in "$@"; do
+    case "$arg" in
+        --minimal)
+            MINIMAL=1
+            ;;
+        *)
+            echo "Unknown option: $arg (the only one is --minimal)" >&2
+            exit 1
+            ;;
+    esac
+done
+
 REPO="xconnio/deskconn"
 BIN_DIR="$HOME/.local/bin"
 EXEC_DIR="$HOME/.local/lib/exec"
@@ -376,12 +392,13 @@ case "$OS" in
         ;;
 esac
 
-# deskconn serves no apps or features until they're chosen: ask now, on the terminal if
-# there is one ("curl ... | sh" leaves stdin as the script).
-if [ -n "${SERVICE_STARTED:-}" ] && true 2>/dev/null </dev/tty; then
-    echo
-    "$BIN_DIR/desk" setup --if-needed </dev/tty || echo "Run 'desk setup' to choose what this machine serves."
+# deskconn serves every app and feature unless told otherwise: --minimal turns them all off
+# on a machine that wasn't set up yet.
+echo
+if [ -n "$MINIMAL" ]; then
+    if [ -z "${SERVICE_STARTED:-}" ] || ! "$BIN_DIR/desk" setup --none --if-needed; then
+        echo "To serve nothing until you choose, run 'desk setup --none', then 'desk setup' to choose."
+    fi
 else
-    echo
-    echo "deskconn serves no apps or features until you choose them: run 'desk setup'."
+    echo "Run 'desk setup' to choose what this machine serves."
 fi
