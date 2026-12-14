@@ -24,6 +24,8 @@ type AgentSessionFile struct {
 	Path    string
 	ModTime time.Time
 	Size    int64
+	// Title is the name Codex keeps outside the session file, if it has one.
+	Title string
 }
 
 // DiscoverAgentSessions finds tool's session files for the project at path, relative to
@@ -65,7 +67,10 @@ func SummarizeAgentSessions(sessions []AgentSessionFile) []common.AgentSessionSu
 			}
 		case common.CodexTool:
 			messages = readCodexSessionTail(s.Path)
-			title = codexSessionTitle(s.Path)
+			title = s.Title
+			if title == "" {
+				title = codexSessionTitle(s.Path)
+			}
 		}
 		summaries = append(summaries, common.AgentSessionSummary{
 			Tool:      s.Tool,
@@ -272,9 +277,11 @@ func DiscoverCodexSessions(homeDir, path string) ([]AgentSessionFile, error) {
 		return nil, err
 	}
 	dir := absProjectPath(homeDir, path)
+	titles := codexThreadNames(homeDir)
 	var sessions []AgentSessionFile
 	for i, f := range files {
 		if cwds[i] == dir {
+			f.Title = titles[f.ID]
 			sessions = append(sessions, f)
 		}
 	}
@@ -373,8 +380,33 @@ func readCodexSessionTail(path string) []common.AgentMessage {
 	return recentMessages(messages)
 }
 
-// codexSessionTitle returns a Codex session's first prompt, which Codex's own resume picker
-// shows: Codex doesn't title sessions.
+// codexThreadNames maps each Codex session ID to the name Codex's own resume picker shows.
+func codexThreadNames(homeDir string) map[string]string {
+	f, err := os.Open(filepath.Join(homeDir, ".codex", "session_index.jsonl")) //nolint:gosec
+	if err != nil {
+		return nil
+	}
+	defer f.Close() //nolint:errcheck
+
+	names := make(map[string]string)
+	reader := bufio.NewReader(f)
+	for {
+		line, err := reader.ReadBytes('\n')
+		var entry struct {
+			ID         string `json:"id"`
+			ThreadName string `json:"thread_name"`
+		}
+		if json.Unmarshal(line, &entry) == nil && entry.ID != "" && entry.ThreadName != "" {
+			names[entry.ID] = entry.ThreadName
+		}
+		if err != nil {
+			return names
+		}
+	}
+}
+
+// codexSessionTitle returns a Codex session's first prompt, skipping the AGENTS.md
+// instructions Codex injects as a user message.
 func codexSessionTitle(path string) string {
 	f, err := os.Open(path) //nolint:gosec
 	if err != nil {
@@ -385,7 +417,8 @@ func codexSessionTitle(path string) string {
 	reader := bufio.NewReader(f)
 	for range AgentTitleScanLines {
 		line, err := reader.ReadBytes('\n')
-		if role, text := codexMessage(line); role == AgentRoleUser && text != "" {
+		role, text := codexMessage(line)
+		if role == AgentRoleUser && text != "" && !strings.HasPrefix(text, "# AGENTS.md instructions") {
 			return text
 		}
 		if err != nil {
