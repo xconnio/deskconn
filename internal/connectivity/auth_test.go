@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/xconnio/deskconn/internal/common"
 	app "github.com/xconnio/deskconn/internal/connectivity"
 	"github.com/xconnio/xconn/bindings/go/auth"
 	"github.com/xconnio/xconn/bindings/go/messages"
@@ -29,4 +30,22 @@ func TestExpiredKeysAreRefused(t *testing.T) {
 	require.NoError(t, login(policy, "valid"))
 	require.NoError(t, login(policy, "device"), "a key without an expiry doesn't expire")
 
+}
+
+// TestKeysWithARoleOfTheirOwnLogInWithIt: the files site's key logs in with its own role, and
+// the account's keys keep the account's, though both are listed under the same identity.
+func TestKeysWithARoleOfTheirOwnLogInWithIt(t *testing.T) {
+	const id = "alice"
+	policy := app.NewAuthenticator([]*app.CryptosignPrincipal{
+		{AuthID: id, AuthorizedKeys: []string{"laptop"}, AuthRole: "owner"},
+		{AuthID: id, AuthorizedKeys: []string{"files-site"}, AuthRole: common.RoleFiles},
+	})
+	role := func(key string) string {
+		hello := messages.NewHello(deviceRealm, id, nil, nil, []string{"cryptosign"})
+		response, err := policy.Authenticate(auth.NewCryptoSignRequest(hello, key))
+		require.NoError(t, err)
+		return response.AuthRole()
+	}
+	require.Equal(t, "owner", role("laptop"))
+	require.Equal(t, common.RoleFiles, role("files-site"))
 }
