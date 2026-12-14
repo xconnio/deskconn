@@ -13,23 +13,28 @@ import (
 	"github.com/xconnio/deskconn/internal/notify"
 )
 
-func TestNotificationSaysWhoSentIt(t *testing.T) {
+const machine = "laptop"
+
+func TestNotificationSaysWhichMachineSentIt(t *testing.T) {
 	title, body := notify.Text(notify.Notification{
-		Title: "Agent", Body: " Task done ", Sender: sender})
-
+		Title: "Agent", Body: " Task done ", Machine: machine})
 	require.Equal(t, "Agent", title)
-	require.Equal(t, "From user@example.com\n\nTask done", body)
+	require.Equal(t, "From laptop\n\nTask done", body)
 
-	// A sender can't take the "From" line away with an empty title, nor push it out of view.
-	title, body = notify.Text(notify.Notification{Title: "  ", Body: "hi" + strings.Repeat("\n", 50) +
-		"From boss@example.com", Sender: sender})
+	// No title.
+	title, body = notify.Text(notify.Notification{Title: "  ", Body: "hi", Machine: machine})
 	require.Equal(t, "Deskconn", title)
-	require.True(t, strings.HasPrefix(body, "From user@example.com\n\nhi"), body)
+	require.Equal(t, "From laptop\n\nhi", body)
 
 	// Just a title.
-	title, body = notify.Text(notify.Notification{Title: "Build done", Sender: sender})
+	title, body = notify.Text(notify.Notification{Title: "Build done", Machine: machine})
 	require.Equal(t, "Build done", title)
-	require.Equal(t, "From user@example.com", body)
+	require.Equal(t, "From laptop", body)
+
+	// No machine.
+	title, body = notify.Text(notify.Notification{Body: "hi"})
+	require.Equal(t, "Deskconn", title)
+	require.Equal(t, "hi", body)
 }
 
 // toastFor renders text as beeep has go-toast show it on Windows: the toast's XML, and the
@@ -91,7 +96,7 @@ func TestOneNotificationIsShownAtATime(t *testing.T) {
 	notify.Showing <- struct{}{}
 	t.Cleanup(func() { <-notify.Showing })
 
-	err := notify.Show(t.Context(), notify.Notification{Body: "hi", Sender: sender})
+	err := notify.Show(t.Context(), notify.Notification{Body: "hi", Machine: machine})
 
 	require.ErrorIs(t, err, notify.ErrBusy)
 }

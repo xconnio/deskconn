@@ -15,7 +15,7 @@ import (
 func TestNotificationsNeedADisplay(t *testing.T) {
 	server := userd.NewDeskconn(false, t.TempDir())
 
-	err := server.ShowNotification(context.Background(), notify.Notification{Body: "hi", Sender: "user@example.com"})
+	err := server.ShowNotification(context.Background(), notify.Notification{Body: "hi", Machine: "laptop"})
 
 	require.ErrorIs(t, err, notify.ErrNoDisplay)
 }
@@ -23,7 +23,7 @@ func TestNotificationsNeedADisplay(t *testing.T) {
 func TestNotificationsSentToTheMachine(t *testing.T) {
 	callee, caller := setupRouterAndConnectSessions(t)
 	require.NoError(t, enabledDeskconn(t.TempDir()).Register(callee))
-	payload, err := json.Marshal(common.NotifyArgs{Title: "Claude", Body: "Task done"})
+	payload, err := json.Marshal(common.NotifyArgs{Title: "Claude", Body: "Task done", Machine: "laptop"})
 	require.NoError(t, err)
 
 	// Only once keys are exchanged, like the machine's other encrypted procedures.
