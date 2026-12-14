@@ -30,8 +30,8 @@ const showTimeout = 15 * time.Second
 type Notification struct {
 	Title string
 	Body  string
-	// Sender is who sent it.
-	Sender string
+	// Machine is the machine it was sent from.
+	Machine string
 }
 
 // ErrorResult is the error a call that failed to show sender's notification with err returns,
@@ -47,8 +47,7 @@ func ErrorResult(err error, sender string) *xconn.Result {
 	return xconn.NewResultError(errNotificationFailed)
 }
 
-// Show shows n on this machine's desktop. Who sent it is always shown: the sender chooses the
-// title and body, not that.
+// Show shows n on this machine's desktop, with the machine it was sent from.
 func Show(ctx context.Context, n Notification) error {
 	ctx, cancel := context.WithTimeout(ctx, showTimeout)
 	defer cancel()
@@ -56,16 +55,21 @@ func Show(ctx context.Context, n Notification) error {
 	return show(ctx, title, body)
 }
 
-// text is what n shows: its title, and its body after who sent it, first, so that no body can
-// push that out of view or imitate it.
+// text is what n shows: its title, and its body after the machine it was sent from, if it
+// says.
 func text(n Notification) (title, body string) {
 	title = strings.TrimSpace(n.Title)
 	if title == "" {
 		title = "Deskconn"
 	}
-	from := "From " + n.Sender
-	if body = strings.TrimSpace(n.Body); body == "" {
-		return title, from
+	body = strings.TrimSpace(n.Body)
+	machine := strings.TrimSpace(n.Machine)
+	switch {
+	case machine == "":
+		return title, body
+	case body == "":
+		return title, "From " + machine
+	default:
+		return title, "From " + machine + "\n\n" + body
 	}
-	return title, from + "\n\n" + body
 }

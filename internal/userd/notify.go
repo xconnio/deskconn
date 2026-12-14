@@ -26,9 +26,8 @@ func (d *Deskconn) handleNotify(ctx context.Context, inv *xconn.Invocation) *xco
 	if errResult = decryptArgs(enc, inv, &args); errResult != nil {
 		return errResult
 	}
-	sender := inv.CallerAuthID()
-	n := notify.Notification{Title: args.Title, Body: args.Body, Sender: sender}
-	if errResult = notify.ErrorResult(d.ShowNotification(ctx, n), sender); errResult != nil {
+	n := notify.Notification{Title: args.Title, Body: args.Body, Machine: args.Machine}
+	if errResult = notify.ErrorResult(d.ShowNotification(ctx, n), inv.CallerAuthID()); errResult != nil {
 		return errResult
 	}
 	return encryptResult(enc, true)
