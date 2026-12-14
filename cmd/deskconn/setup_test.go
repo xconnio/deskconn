@@ -7,10 +7,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A machine that wasn't set up starts with everything ticked, apps before features; one that
-// was starts with what's enabled.
+// The checklist starts with what's enabled ticked, apps before features.
 func TestChecklistStartsTicked(t *testing.T) {
-	apps := []feature{{ID: "ports", Kind: featureKind}, {ID: "logs", Kind: "app", Enabled: true}}
+	apps := []feature{{ID: "ports", Kind: featureKind, Enabled: true}, {ID: "logs", Kind: "app"},
+		{ID: "notify", Kind: "app", Enabled: true}}
 	ticked := func(m *checklist) string {
 		var ids []string
 		for _, item := range m.items {
@@ -22,10 +22,8 @@ func TestChecklistStartsTicked(t *testing.T) {
 	}
 
 	m := newChecklist(features{Apps: apps})
-	require.Equal(t, "logs ports", ticked(m))
-	require.False(t, apps[0].Enabled, "the daemon's list is left alone")
-
-	require.Equal(t, "logs", ticked(newChecklist(features{Configured: true, Apps: apps})))
+	require.Equal(t, "notify ports", ticked(m))
+	require.Equal(t, []string{"logs", "notify", "ports"}, []string{m.items[0].ID, m.items[1].ID, m.items[2].ID})
 }
 
 // Ticking an item ticks what it needs; unticking one unticks what needs it.

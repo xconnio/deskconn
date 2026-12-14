@@ -24,7 +24,7 @@ import (
 // their procedures: a procedure stays registered while any enabled app needs it. Apps
 // served by other processes register themselves with ProcedureAppRegister, are listed
 // while that process is connected, and follow TopicCapabilitiesChanged to stop serving
-// while disabled. Every app and feature is disabled until it's enabled: by desk setup on the
+// while disabled. Every app and feature is enabled until it's disabled: by desk setup on the
 // machine itself (see SetFeatures), or by an owner or admin.
 type app struct {
 	ID   string `json:"id"`
@@ -158,8 +158,8 @@ type capabilities struct {
 	// manifestsPath.
 	manifests     map[string]*manifestApp
 	manifestsPath string
-	// states are the apps' enabled states that were set, by id. Apps without one are
-	// disabled.
+	// states are the apps' enabled states that were set, by id. Apps without one, such as
+	// those that show up after desk setup, are enabled unless othersOff.
 	states  map[string]bool
 	path    string
 	session *xconn.Session
@@ -168,14 +168,18 @@ type capabilities struct {
 	changed chan struct{}
 
 	// configured is whether anyone chose what to enable yet (desk setup, or an owner or
-	// admin), so desk can suggest desk setup until then.
+	// admin).
 	configured bool
+	// othersOff is whether apps without a state are disabled: desk setup left something off,
+	// so what it didn't enable stays off.
+	othersOff bool
 }
 
 // capabilitiesFile is capabilities.json.
 type capabilitiesFile struct {
 	Configured bool            `json:"configured"`
 	Enabled    map[string]bool `json:"enabled"`
+	OthersOff  bool            `json:"others_off,omitempty"`
 }
 
 func newCapabilities(own []*app, cfgDirectory string) *capabilities {
@@ -203,7 +207,7 @@ func newCapabilities(own []*app, cfgDirectory string) *capabilities {
 		log.Printf("capabilities: failed to parse %s: %v", c.path, err)
 		return c
 	}
-	c.configured = file.Configured
+	c.configured, c.othersOff = file.Configured, file.OthersOff
 	if file.Enabled != nil {
 		c.states = file.Enabled
 	}
@@ -225,7 +229,8 @@ func (c *capabilities) apps() []*app {
 
 // isEnabled reports whether app id is enabled. c must be locked.
 func (c *capabilities) isEnabled(id string) bool {
-	return c.states[id]
+	enabled, ok := c.states[id]
+	return enabled || !ok && !c.othersOff
 }
 
 // enabled reports whether app id is enabled. A nil capabilities enables everything.
@@ -492,32 +497,35 @@ func (d *Deskconn) handleCapabilitiesSet(_ context.Context, inv *xconn.Invocatio
 }
 
 // setMany sets the enabled states of the apps states names, all or none of them, and marks
-// the machine configured. Any app it doesn't name keeps its state. c must be locked.
+// the machine configured. Any app it doesn't name keeps its state. If that leaves anything
+// off, apps that show up later start off too: what desk setup didn't enable stays off. c must
+// be locked.
 func (c *capabilities) setMany(states map[string]bool) error {
 	apps := c.apps()
 	byID := map[string]*app{}
+	next := maps.Clone(c.states)
 	for _, a := range apps {
 		byID[a.ID] = a
+		next[a.ID] = c.isEnabled(a.ID)
 	}
-	next := maps.Clone(c.states)
 	for id, enabled := range states {
 		if byID[id] == nil {
 			return fmt.Errorf("no app or feature %q on this machine", id)
 		}
 		next[id] = enabled
 	}
-	for _, id := range slices.Sorted(maps.Keys(next)) {
-		a := byID[id]
-		if a == nil || !next[id] {
+	for _, a := range apps {
+		if !next[a.ID] {
 			continue
 		}
 		for _, required := range a.Requires {
 			if !next[required] {
-				return fmt.Errorf("%s requires %s, enable it too", id, required)
+				return fmt.Errorf("%s requires %s, enable it too", a.ID, required)
 			}
 		}
 	}
 	c.states = next
+	c.othersOff = slices.ContainsFunc(apps, func(a *app) bool { return !next[a.ID] })
 	return c.apply()
 }
 
@@ -539,7 +547,8 @@ func (c *capabilities) apply() error {
 
 // save writes the apps' enabled states to capabilities.json. c must be locked.
 func (c *capabilities) save() error {
-	data, err := json.MarshalIndent(capabilitiesFile{Configured: c.configured, Enabled: c.states}, "", "  ")
+	data, err := json.MarshalIndent(capabilitiesFile{Configured: c.configured, Enabled: c.states,
+		OthersOff: c.othersOff}, "", "  ")
 	if err != nil {
 		return err
 	}

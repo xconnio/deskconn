@@ -12,7 +12,7 @@ import (
 // desk vpn serve is refused while the vpn feature is off.
 func TestVPNServeNeedsTheFeature(t *testing.T) {
 	callee, caller := setupManager(t)
-	d := userd.NewDeskconn(false, t.TempDir())
+	d := disabledDeskconn(t.TempDir())
 	require.NoError(t, callee.Register(common.ProcedureProxyVPNStart, userd.ProxyVPNStartHandler(d)).Send().Err)
 
 	start := func() error {

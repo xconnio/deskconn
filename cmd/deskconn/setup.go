@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -37,14 +36,14 @@ type setupCommand struct {
 }
 
 func registerSetupCommand(app *kingpin.Application) *setupCommand {
-	cmd := app.Command("setup", "Choose the apps and features this machine serves: everything is off until enabled")
+	cmd := app.Command("setup", "Choose the apps and features this machine serves: everything is on until disabled")
 	return &setupCommand{
 		cmd: cmd,
 		enable: cmd.Flag("enable", "Enable exactly these, by id (comma-separated), and disable the rest").
 			PlaceHolder("IDS").String(),
 		all:      cmd.Flag("all", "Enable everything").Bool(),
 		none:     cmd.Flag("none", "Disable everything").Bool(),
-		ifNeeded: cmd.Flag("if-needed", "Only ask if this machine hasn't been set up yet").Hidden().Bool(),
+		ifNeeded: cmd.Flag("if-needed", "Only change anything if this machine hasn't been set up yet").Hidden().Bool(),
 	}
 }
 
@@ -217,30 +216,6 @@ func printEnabled(f features) {
 	fmt.Printf("Enabled: %s.\nEverything else is off. Run desk setup again to change it.\n", strings.Join(on, ", "))
 }
 
-// setupNotConfigured reports whether this machine runs the daemon but no one chose what it
-// serves yet, read from the daemon's capabilities.json without asking it.
-func setupNotConfigured(cfgDirectory string) bool {
-	if _, err := os.Stat(filepath.Join(cfgDirectory, "deskconn.sock")); err != nil {
-		return false
-	}
-	data, err := os.ReadFile(filepath.Join(cfgDirectory, "capabilities.json"))
-	if err != nil {
-		return errors.Is(err, os.ErrNotExist)
-	}
-	var file struct {
-		Configured bool `json:"configured"`
-	}
-	return json.Unmarshal(data, &file) != nil || !file.Configured
-}
-
-// hintSetup reminds, on a terminal, that this machine serves nothing until desk setup.
-func hintSetup(cfgDirectory string) {
-	if !term.IsTerminal(int(os.Stderr.Fd())) || !setupNotConfigured(cfgDirectory) { // #nosec
-		return
-	}
-	fmt.Fprintln(os.Stderr, "note: this machine serves no apps or features yet: run desk setup to choose them")
-}
-
 // chooseFeatures shows f as a checklist and returns what was chosen, or ok false if it was
 // cancelled.
 func chooseFeatures(f features) (map[string]bool, bool, error) {
@@ -260,18 +235,13 @@ func chooseFeatures(f features) (map[string]bool, bool, error) {
 	return states, true, nil
 }
 
-// newChecklist lists f's apps, then its features, each in the daemon's order. On a machine
-// that wasn't set up yet everything starts ticked; otherwise what's enabled is.
+// newChecklist lists f's apps, then its features, each in the daemon's order, ticked if
+// they're enabled.
 func newChecklist(f features) *checklist {
 	items := slices.Clone(f.Apps)
 	slices.SortStableFunc(items, func(a, b feature) int {
 		return boolOrder(a.Kind == featureKind) - boolOrder(b.Kind == featureKind)
 	})
-	if !f.Configured {
-		for i := range items {
-			items[i].Enabled = true
-		}
-	}
 	return &checklist{items: items}
 }
 

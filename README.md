@@ -72,8 +72,18 @@ irm https://get.deskconn.com/install.ps1 | iex
 
 On Windows, use `deskconn` in place of `desk` in the examples below.
 
-Everything the machine serves starts off: the installer asks what to enable (`desk setup`, which you can run again
-any time). See [choosing what the machine serves](docs/installation.md#choosing-what-the-machine-serves).
+Every app and feature starts on; turn off what the machine shouldn't serve with `desk setup`. For a minimal
+installation, with everything off until you turn it on, pass the installer `--minimal` (`-Minimal` on Windows):
+
+```sh
+curl -fsSL https://get.deskconn.com/install.sh | sh -s -- --minimal
+```
+
+```powershell
+& ([scriptblock]::Create((irm https://get.deskconn.com/install.ps1))) -Minimal
+```
+
+See [choosing what the machine serves](docs/installation.md#choosing-what-the-machine-serves).
 
 See [installation details](docs/installation.md) for service management, platform
 limitations, and configuration paths.

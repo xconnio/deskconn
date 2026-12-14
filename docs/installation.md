@@ -10,6 +10,17 @@ curl -fsSL https://get.deskconn.com/install.sh | sh
 irm https://get.deskconn.com/install.ps1 | iex
 ```
 
+For a minimal installation, which serves no apps or features until you turn them on with `desk setup`, pass
+`--minimal` (`-Minimal` on Windows):
+
+```bash
+curl -fsSL https://get.deskconn.com/install.sh | sh -s -- --minimal
+```
+
+```powershell
+& ([scriptblock]::Create((irm https://get.deskconn.com/install.ps1))) -Minimal
+```
+
 On Linux, this installs one binary, `deskconn`, to `~/.local/lib/exec`, with `desk` on your `PATH`
 (`~/.local/bin/desk`) a symlink to it. It's the CLI, and `desk serve managed|standalone` runs the daemon:
 
@@ -44,11 +55,13 @@ daemon, as a userspace NAT that carries TCP, UDP and ping.
 
 ## Choosing what the machine serves
 
-A new machine serves no apps or features: each stays off until it's enabled. The installer runs `desk setup` at the
-end, which lists them all, ticked, for you to untick what this machine shouldn't serve (or run it yourself later,
-or after `desk self update`; once the machine is set up, it starts from what's enabled). Without a terminal, pass the
-choice: `desk setup --enable files,terminal,ports`, `--all` or `--none`. Until the machine is set up, `desk` reminds
-you on each command.
+A new machine serves every app and feature: each stays on until it's disabled. `desk setup` lists them, ticked when
+they're on, for you to untick what this machine shouldn't serve. Without a terminal, pass the choice:
+`desk setup --enable files,terminal,ports`, `--all` or `--none`. The minimal installation (`--minimal`, or
+`-Minimal` on Windows) runs `desk setup --none` on a machine that wasn't set up yet, so it serves nothing until you
+turn things on; reinstalling over a set-up machine keeps its choice either way. Apps and features that show up
+later, in an update or from another process, start on, unless `desk setup` left something off: then what it didn't
+enable stays off, until it's enabled.
 
 | Id                 | Kind    | What enabling it lets clients do                                    |
 |--------------------|---------|---------------------------------------------------------------------|
@@ -66,8 +79,8 @@ you on each command.
 | `vpn`              | feature | Serve as a VPN exit node (`desk vpn serve`)                         |
 
 While one is off, the daemon doesn't register its procedures at all. Apps other processes register, like
-deskconn-media's, start off too; a manifest app is enabled when it's registered. The machine's owner and admins can
-change them remotely as well, in the web app's settings or with `desk app`:
+deskconn-media's, follow the same rule; a manifest app is enabled when it's registered. The machine's owner and
+admins can change them remotely as well, in the web app's settings or with `desk app`:
 
 ```sh
 desk app disable office terminal notify files   # no shell, notifications or file browser
@@ -96,7 +109,7 @@ All credentials and configuration are stored under `~/.deskconn/`:
 | `config.yml`            | Machine list and aliases, and standalone machines (`desk machine add`) with their private keys or passwords |
 | `standalone-users.db`   | Standalone mode's users added through its API, with their keys and salted password hashes |
 | `principals.json`       | Local CryptoSign principals (used by the local WAMP router)             |
-| `capabilities.json`     | Which apps and features are enabled (`desk setup`, `desk app enable`), and whether the machine was set up |
+| `capabilities.json`     | Which apps and features are enabled (`desk setup`, `desk app enable`), whether the machine was set up, and whether apps that show up later start off |
 | `manifests/`            | Registered manifest apps                                                |
 | `settings.db`           | Each user's frontend settings kept on the machine (open windows, dock)  |
 | `deskconn.sock`         | Local Unix socket, or private Windows endpoint credentials              |

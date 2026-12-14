@@ -1,5 +1,10 @@
 #Requires -Version 5.1
 
+# Every app and feature starts on. -Minimal starts a machine that wasn't set up yet with them
+# all off, for 'deskconn setup' to turn on what it should serve:
+#   & ([scriptblock]::Create((irm https://get.deskconn.com/install.ps1))) -Minimal
+param([switch]$Minimal)
+
 $ErrorActionPreference = 'Stop'
 
 $Repo        = 'xconnio/deskconn'
@@ -129,9 +134,14 @@ Start-ScheduledTask -TaskName $ServiceName
 
 Write-Host "Scheduled task $ServiceName installed and started - deskconn will run in your session at logon!"
 
-# deskconn serves no apps or features until they're chosen: ask now.
+# deskconn serves every app and feature unless told otherwise: -Minimal turns them all off
+# on a machine that wasn't set up yet.
 Write-Host ""
-& (Join-Path $BinDir 'deskconn.exe') setup --if-needed
-if ($LASTEXITCODE -ne 0) {
+if ($Minimal) {
+    & (Join-Path $BinDir 'deskconn.exe') setup --none --if-needed
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "To serve nothing until you choose, run 'deskconn setup --none', then 'deskconn setup' to choose."
+    }
+} else {
     Write-Host "Run 'deskconn setup' to choose what this machine serves."
 }

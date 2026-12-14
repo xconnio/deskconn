@@ -116,9 +116,44 @@ func TestExternalAppsHaveNoIcon(t *testing.T) {
 	require.Empty(t, external.Icon)
 }
 
-// A new machine serves nothing until it's set up: every app and feature starts disabled, and
-// their procedures aren't registered.
-func TestEverythingStartsDisabled(t *testing.T) {
+// Apps that show up after desk setup, like another process's, start on unless the setup left
+// something off: then what it didn't enable stays off, across restarts too.
+func TestLaterAppsFollowSetup(t *testing.T) {
+	const one, two = "one", "two"
+	dir := t.TempDir()
+	appRouter, appListener, appSession, err := xconnd.StartAppLayer(common.LocalRealm, filepath.Join(dir, "app.sock"))
+	require.NoError(t, err)
+	t.Cleanup(appRouter.Close)
+	t.Cleanup(func() { _ = appListener.Close() })
+	own := []*userd.App{{ID: one, Name: "One"}, {ID: two, Name: "Two"}}
+	caps, err := userd.NewCapabilities(own, dir, appSession)
+	require.NoError(t, err)
+	external := func(id string) []*userd.App {
+		return []*userd.App{{ID: id, Name: id, KeyExchange: "com.deskconn." + id + ".key.exchange"}}
+	}
+
+	require.NoError(t, caps.AddExternal(1, external("first")))
+	require.True(t, caps.Enabled("first"))
+
+	require.NoError(t, caps.SetMany(map[string]bool{one: true, two: true, "first": true}))
+	require.NoError(t, caps.AddExternal(2, external("second")))
+	require.True(t, caps.Enabled("second"))
+
+	require.NoError(t, caps.SetMany(map[string]bool{one: false}))
+	require.True(t, caps.Enabled(two))
+	require.NoError(t, caps.AddExternal(3, external("third")))
+	require.False(t, caps.Enabled("third"))
+
+	restarted, err := userd.NewCapabilities(own, dir, appSession)
+	require.NoError(t, err)
+	require.False(t, restarted.Enabled(one))
+	require.True(t, restarted.Enabled("second"))
+	require.False(t, restarted.Enabled("third"))
+}
+
+// A new machine serves everything until it's set up otherwise: every app and feature starts
+// enabled, with its procedures registered.
+func TestEverythingStartsEnabled(t *testing.T) {
 	dir := t.TempDir()
 	callee, caller := setupManager(t)
 	d := userd.NewDeskconn(false, dir)
@@ -130,7 +165,7 @@ func TestEverythingStartsDisabled(t *testing.T) {
 	kinds := map[string]bool{}
 	for _, a := range features.Apps {
 		entry := a.(map[string]any)
-		require.False(t, entry["enabled"].(bool), entry["id"])
+		require.True(t, entry["enabled"].(bool), entry["id"])
 		kinds[entry["kind"].(string)] = true
 	}
 	require.Equal(t, map[string]bool{"app": true, "feature": true}, kinds)
@@ -138,11 +173,9 @@ func TestEverythingStartsDisabled(t *testing.T) {
 	for _, procedure := range []string{common.ProcedureFileBrowse, common.ProcedurePortForwardStream,
 		common.ProcedureLogsStream, common.ProcedureNotify, common.ProcedureShareOpen} {
 		resp := caller.Call(procedure).Send()
-		require.ErrorContains(t, resp.Err, common.ErrNoSuchProcedure, procedure)
+		require.NotContains(t, errString(resp.Err), common.ErrNoSuchProcedure, procedure)
 	}
-	// The core stays: clients can still connect and see what's served.
-	require.NoError(t, caller.Call(common.ProcedurePing).Send().Err)
-	require.False(t, findApp(t, caller, "files").Enabled)
+	require.True(t, findApp(t, caller, filesApp).Enabled)
 }
 
 // SetFeatures sets them all or none, checks requirements, registers the enabled ones'
@@ -153,11 +186,18 @@ func TestSetFeatures(t *testing.T) {
 	d := userd.NewDeskconn(false, dir)
 	require.NoError(t, d.Register(callee))
 
-	require.ErrorContains(t, d.SetFeatures(map[string]bool{"text-editor": true}), "requires files")
+	// Text Editor is on, so Files can't go off without it.
+	require.ErrorContains(t, d.SetFeatures(map[string]bool{filesApp: false}), "requires files")
 	require.ErrorContains(t, d.SetFeatures(map[string]bool{"nope": true}), "nope")
 	require.False(t, d.Features().Configured)
 
-	require.NoError(t, d.SetFeatures(map[string]bool{"files": true, "text-editor": true, "ports": true}))
+	none := map[string]bool{}
+	for _, a := range d.Features().Apps {
+		none[a.(map[string]any)["id"].(string)] = false
+	}
+	require.NoError(t, d.SetFeatures(none))
+	require.ErrorContains(t, d.SetFeatures(map[string]bool{"text-editor": true}), "requires files")
+	require.NoError(t, d.SetFeatures(map[string]bool{filesApp: true, textEditorApp: true, "ports": true}))
 	require.True(t, d.Features().Configured)
 	require.True(t, findApp(t, caller, "text-editor").Enabled)
 	require.False(t, findApp(t, caller, "terminal").Enabled)
