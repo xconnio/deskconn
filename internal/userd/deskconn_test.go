@@ -103,7 +103,6 @@ func TestEncryptedProceduresRequireKeyExchange(t *testing.T) {
 		common.ProcedureProcessSignal,
 		common.ProcedureAppList,
 		common.ProcedureAppIcon,
-		common.ProcedureShellIsBusy,
 	} {
 		callResp := caller.Call(procedure).Send()
 		require.ErrorContains(t, callResp.Err, "call key exchange first", procedure)
@@ -134,10 +133,6 @@ func TestEncryptedProcedures(t *testing.T) {
 
 	var apps []any
 	require.NoError(t, json.Unmarshal(call(common.ProcedureAppList, nil), &apps))
-
-	var busy bool
-	require.NoError(t, json.Unmarshal(call(common.ProcedureShellIsBusy, "no-such-shell"), &busy))
-	require.False(t, busy)
 
 	sleeper := exec.Command("sleep", "30")
 	if runtime.GOOS == goosWindows {

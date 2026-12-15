@@ -90,7 +90,6 @@ const (
 
 const (
 	ProcedureKeyExchange    = "com.deskconn.key.exchange"
-	ProcedureShellIsBusy    = "com.deskconn.shell.isbusy"
 	ProcedureFileBrowse     = "com.deskconn.file.browse"
 	ProcedureFileRename     = "com.deskconn.file.rename"
 	ProcedureFileDelete     = "com.deskconn.file.delete"

@@ -3,7 +3,6 @@
 package userd
 
 import (
-	"errors"
 	"os"
 	"time"
 
@@ -28,10 +27,6 @@ func killShellProcessGroup(pid int) {
 		return
 	}
 	_ = proc.Kill()
-}
-
-func foregroundPGIDDiffers(_ pty.Pty, _ int) (bool, error) {
-	return false, errors.New("busy detection is not supported on windows")
 }
 
 // disablePTYEcho is a no-op here: echoing in a ConPTY session is done by the console app
