@@ -30,7 +30,7 @@ func CallAgentSessionList(machineSession *xconn.Session, tool, path string) ([]c
 		return nil, fmt.Errorf("failed to marshal request: %w", err)
 	}
 
-	procedure, _ := common.AgentProcedures(tool)
+	procedure, _, _ := common.AgentProcedures(tool)
 	respBytes, err := CallFileOp(machineSession, procedure, payload)
 	if err != nil {
 		return nil, err
@@ -45,7 +45,7 @@ func CallAgentSessionListProxy(localSession *xconn.Session, realm, tool,
 		return nil, fmt.Errorf("failed to marshal request: %w", err)
 	}
 
-	procedure, _ := common.AgentProcedures(tool)
+	procedure, _, _ := common.AgentProcedures(tool)
 	respBytes, err := agentProxyCall(localSession, realm, procedure, payload)
 	if err != nil {
 		return nil, err

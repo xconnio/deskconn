@@ -67,6 +67,26 @@ func TestAgentCommands(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "office", *cmds.lsMachine)
 
+	cmds, parsed, err = parse("agent remove abc --machine office --force")
+	require.NoError(t, err)
+	require.Equal(t, cmds.remove.FullCommand(), parsed)
+	require.Equal(t, "abc", *cmds.removeSessionID)
+	require.Equal(t, "office", *cmds.removeMachine)
+	require.True(t, *cmds.removeForce)
+
+	cmds, parsed, err = parse("agent rm abc")
+	require.NoError(t, err)
+	require.Equal(t, cmds.remove.FullCommand(), parsed, "rm is an alias")
+	require.Empty(t, *cmds.removeMachine, "removes locally")
+	require.False(t, *cmds.removeForce, "asks first")
+
+	cmds, _, err = parse("agent rm -f abc")
+	require.NoError(t, err)
+	require.True(t, *cmds.removeForce)
+
+	_, _, err = parse("agent remove")
+	require.Error(t, err, "the session id is required")
+
 	for _, removed := range []string{
 		"agent pull office",
 		"agent resume abc --remote office",

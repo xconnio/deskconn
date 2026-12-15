@@ -107,11 +107,13 @@ const (
 	ProcedureAppList          = "com.deskconn.app.list"
 	ProcedureAppIcon          = "com.deskconn.app.icon"
 
-	ProcedureClaudeSessionList = "com.deskconn.claude.session.list"
-	ProcedureClaudeProjectList = "com.deskconn.claude.project.list"
+	ProcedureClaudeSessionList   = "com.deskconn.claude.session.list"
+	ProcedureClaudeProjectList   = "com.deskconn.claude.project.list"
+	ProcedureClaudeSessionDelete = "com.deskconn.claude.session.delete"
 
-	ProcedureCodexSessionList = "com.deskconn.codex.session.list"
-	ProcedureCodexProjectList = "com.deskconn.codex.project.list"
+	ProcedureCodexSessionList   = "com.deskconn.codex.session.list"
+	ProcedureCodexProjectList   = "com.deskconn.codex.project.list"
+	ProcedureCodexSessionDelete = "com.deskconn.codex.session.delete"
 
 	ProcedureGitStatus      = "com.deskconn.git.status"
 	ProcedureGitOriginal    = "com.deskconn.git.original"
