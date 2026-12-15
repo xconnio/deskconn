@@ -169,8 +169,12 @@ The first message is the request; the machine replies with one control message, 
 | --- | --- | --- |
 | `create` | `cols`, `rows`, `dir` | `session`, `token`, `offset`, `snapshot`, `history_gap`; then attached |
 | `attach` | `session`, `cols`, `rows`, `takeover`, `token`, `since` | as for `create` |
-| `list` | | `sessions`: `id`, `command`, `created`, `attached` |
+| `list` | | `sessions`: `id`, `command`, `created`, `attached`, `busy` |
 | `terminate` | `session` | `session` |
+
+`busy` is whether a program other than the shell has the terminal, for a client to ask before it
+terminates the session. It's left out when it can't be told: on Windows, and for a session whose worker
+an older daemon started.
 
 While attached:
 

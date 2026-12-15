@@ -177,6 +177,28 @@ func TestCreateAttachDetachResume(t *testing.T) {
 	require.NoError(t, a2.Close())
 }
 
+func TestListTellsBusySessions(t *testing.T) {
+	m := newTestManager(t)
+	ctx := context.Background()
+	id, err := m.Create(ctx, shellOptions(t))
+	require.NoError(t, err)
+	a, s := attach(t, m, id, AttachOptions{Cols: 80, Rows: 24})
+	s.waitFor(t, `\$ `)
+	requireBusy := func(want bool, msg string) {
+		t.Helper()
+		require.Eventually(t, func() bool {
+			sessions, err := m.List(ctx, owner)
+			return err == nil && len(sessions) == 1 && sessions[0].Busy != nil && *sessions[0].Busy == want
+		}, waitTime, 20*time.Millisecond, msg)
+	}
+	requireBusy(false, "at its prompt")
+	require.NoError(t, a.Write([]byte("sleep 1000\n")))
+	requireBusy(true, "running a command")
+	require.NoError(t, a.Write([]byte("\x03")))
+	requireBusy(false, "back at its prompt")
+	require.NoError(t, a.Close())
+}
+
 func TestDaemonRestartFindsSessions(t *testing.T) {
 	m := newTestManager(t)
 	ctx := context.Background()

@@ -83,6 +83,9 @@ type SessionInfo struct {
 	Command  string    `json:"command"`
 	Created  time.Time `json:"created"`
 	Attached bool      `json:"attached"`
+	// Busy is whether a program other than the shell is in the terminal's foreground. Unset if
+	// that can't be told, as on Windows, or by a worker from before it was added.
+	Busy *bool `json:"busy,omitempty"`
 }
 
 func writeControl(w io.Writer, msg message) error {

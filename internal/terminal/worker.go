@@ -431,9 +431,11 @@ func (w *worker) terminate() {
 }
 
 func (w *worker) info() *SessionInfo {
+	busy := foregroundBusy(w.ptmx, w.shellPID)
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return &SessionInfo{ID: w.spec.ID, Command: w.spec.Command, Created: w.created, Attached: w.current != nil}
+	return &SessionInfo{ID: w.spec.ID, Command: w.spec.Command, Created: w.created, Attached: w.current != nil,
+		Busy: busy}
 }
 
 func (w *worker) handleConn(conn net.Conn) {
