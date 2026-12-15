@@ -81,7 +81,6 @@ func (d *Deskconn) apps() []*app {
 			common.ProcedureMountFS:         d.handleMountFS,
 		}, Description: "Browse, copy, edit and mount files (desk file)"},
 		{ID: terminalAppID, Name: "Terminal", Procedures: map[string]xconn.InvocationHandler{
-			common.ProcedureShellIsBusy:    d.handleShellIsBusy,
 			common.ProcedureShellStream:    d.streamHandler(common.FSOpShell, false),
 			common.ProcedureTerminalStream: d.streamHandler(common.FSOpTerminal, false),
 		}, Description: "Open shells and terminals that outlive their connection (desk shell)"},

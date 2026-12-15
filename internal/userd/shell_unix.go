@@ -3,7 +3,6 @@
 package userd
 
 import (
-	"fmt"
 	"os"
 	"syscall"
 
@@ -38,36 +37,6 @@ func killShellProcessGroup(pid int) {
 		return
 	}
 	_ = syscall.Kill(-pid, syscall.SIGKILL)
-}
-
-func foregroundPGIDDiffers(ptmx pty.Pty, pid int) (bool, error) {
-	unixPtmx, ok := ptmx.(pty.UnixPty)
-	if !ok {
-		return false, fmt.Errorf("pty does not support busy detection")
-	}
-
-	rawConn, err := unixPtmx.Master().SyscallConn()
-	if err != nil {
-		return false, fmt.Errorf("failed to access pty: %w", err)
-	}
-
-	var fgpgid int
-	var ioctlErr error
-	if err := rawConn.Control(func(fd uintptr) {
-		fgpgid, ioctlErr = unix.IoctlGetInt(int(fd), unix.TIOCGPGRP)
-	}); err != nil {
-		return false, fmt.Errorf("failed to access pty fd: %w", err)
-	}
-	if ioctlErr != nil {
-		return false, fmt.Errorf("failed to get foreground pgid: %w", ioctlErr)
-	}
-
-	shellPgid, err := syscall.Getpgid(pid)
-	if err != nil {
-		return false, fmt.Errorf("failed to get shell pgid: %w", err)
-	}
-
-	return fgpgid != shellPgid, nil
 }
 
 // closePtyOnProcessExit is a no-op here: a Unix pty's master Read already

@@ -1,7 +1,6 @@
 package userd
 
 import (
-	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -15,7 +14,6 @@ import (
 	log "github.com/sirupsen/logrus"
 
 	"github.com/xconnio/deskconn/internal/common"
-	"github.com/xconnio/xconn/bindings/go"
 )
 
 type encryptionKeys struct {
@@ -156,39 +154,6 @@ func (p *interactiveShellSession) cwdForShell(shellID string) (string, error) {
 		return "", fmt.Errorf("no such shell: %s", shellID)
 	}
 	return os.Readlink(fmt.Sprintf("/proc/%d/cwd", pid))
-}
-
-// isBusy reports whether some other process (not the shell itself) currently
-// owns the pty's foreground process group — the same check a local terminal
-// (e.g. GNOME Terminal) makes via tcgetpgrp before warning on tab close.
-func (p *interactiveShellSession) isBusy(shellID string) (bool, error) {
-	p.Lock()
-	ptmx, ptmxOk := p.ptmx[shellID]
-	pid, pidOk := p.pids[shellID]
-	p.Unlock()
-	if !ptmxOk || !pidOk {
-		return false, fmt.Errorf("no such shell: %s", shellID)
-	}
-
-	return foregroundPGIDDiffers(ptmx, pid)
-}
-
-func (d *Deskconn) handleShellIsBusy(_ context.Context, inv *xconn.Invocation) *xconn.Result {
-	enc, errResult := d.callerKeys(inv)
-	if errResult != nil {
-		return errResult
-	}
-
-	var shellID string
-	if errResult = decryptArgs(enc, inv, &shellID); errResult != nil {
-		return errResult
-	}
-
-	busy, err := d.shellSession.isBusy(shellID)
-	if err != nil {
-		busy = false
-	}
-	return encryptResult(enc, busy)
 }
 
 // resolveStartDir picks the start dir: prevShellID's live cwd if given and
