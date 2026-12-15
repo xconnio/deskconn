@@ -58,7 +58,11 @@ func connectMachineRealm(ctx context.Context, realm, cfgDirectory string, routed
 	if err != nil {
 		return nil, err
 	}
-	client := &xconn.Client{Authenticator: authenticator, SerializerSpec: xconn.CBORSerializerSpec, RoutedOnly: routedOnly}
+	client := &xconn.Client{
+		Authenticator:  authenticator,
+		SerializerSpec: xconn.MsgPackSerializerSpec,
+		RoutedOnly:     routedOnly,
+	}
 	if !routedOnly {
 		client.Direct = &xconn.DirectConfig{ICEServers: ICEServers()}
 	}
@@ -102,7 +106,7 @@ func ConnectWebrtcSession(session *xconn.Session, realm string, authenticator au
 		ProcedureWebRTCOffer:     common.ProcedureWebRTCOffer,
 		TopicAnswererOnCandidate: common.TopicAnswererOnCandidate,
 		TopicOffererOnCandidate:  common.TopicOffererOnCandidate,
-		Serializer:               xconn.CBORSerializerSpec,
+		Serializer:               xconn.MsgPackSerializerSpec,
 		Authenticator:            authenticator,
 		Session:                  session,
 		ICEServers:               ICEServers(),

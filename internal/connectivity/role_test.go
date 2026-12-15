@@ -91,7 +91,7 @@ func TestRoleChangeAppliesToOpenAccess(t *testing.T) {
 		// Each caller gets its own app session as itself, as the daemon does.
 		application := &app.App{Session: localSession, Prefixes: []string{appPrefix},
 			NewSession: func(authID, authRole string) (*api.Session, error) {
-				base, err := api.ConnectInMemoryBase(local, "local", authID, authRole, &serializers.CBORSerializer{}, 16)
+				base, err := api.ConnectInMemoryBase(local, "local", authID, authRole, &serializers.MsgPackSerializer{}, 16)
 				if err != nil {
 					return nil, err
 				}
@@ -112,7 +112,7 @@ func TestRoleChangeAppliesToOpenAccess(t *testing.T) {
 	// Callers through the Hub: Bob, an admin, and Carol, a member the machine wasn't told of,
 	// who is left alone.
 	routed := func(authID, role string) *api.Session {
-		base, err := api.ConnectInMemoryBase(cloudRouter, deviceRealm, authID, role, &serializers.CBORSerializer{}, 16)
+		base, err := api.ConnectInMemoryBase(cloudRouter, deviceRealm, authID, role, &serializers.MsgPackSerializer{}, 16)
 		require.NoError(t, err)
 		session, err := api.NewSession(base, base.Serializer())
 		require.NoError(t, err)
@@ -147,7 +147,7 @@ func TestRoleChangeAppliesToOpenAccess(t *testing.T) {
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = connection.Close() })
 		session, err := connection.OpenSession(ctx, deviceRealm, &api.Client{
-			Authenticator: bobAuthenticator, SerializerSpec: api.CBORSerializerSpec,
+			Authenticator: bobAuthenticator, SerializerSpec: api.MsgPackSerializerSpec,
 			Direct: &api.DirectConfig{ICEServers: []api.WebRTCICEServer{}},
 		})
 		require.NoError(t, err)

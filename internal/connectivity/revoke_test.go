@@ -134,7 +134,7 @@ func TestRevokedUserIsCutOff(t *testing.T) {
 		// Each caller gets its own app session as itself, as the daemon does.
 		application := &app.App{Session: localSession, Prefixes: []string{appPrefix}, Access: access,
 			NewSession: func(authID, authRole string) (*api.Session, error) {
-				base, err := api.ConnectInMemoryBase(local, "local", authID, authRole, &serializers.CBORSerializer{}, 16)
+				base, err := api.ConnectInMemoryBase(local, "local", authID, authRole, &serializers.MsgPackSerializer{}, 16)
 				if err != nil {
 					return nil, err
 				}
@@ -152,7 +152,8 @@ func TestRevokedUserIsCutOff(t *testing.T) {
 
 	// Callers through the Hub: Bob, and Carol, who keeps her access.
 	routed := func(authID string) *api.Session {
-		base, err := api.ConnectInMemoryBase(cloudRouter, deviceRealm, authID, "trusted", &serializers.CBORSerializer{}, 16)
+		base, err := api.ConnectInMemoryBase(cloudRouter, deviceRealm, authID, "trusted",
+			&serializers.MsgPackSerializer{}, 16)
 		require.NoError(t, err)
 		session, err := api.NewSession(base, base.Serializer())
 		require.NoError(t, err)
@@ -179,7 +180,7 @@ func TestRevokedUserIsCutOff(t *testing.T) {
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = connection.Close() })
 		return connection.OpenSession(ctx, deviceRealm, &api.Client{
-			Authenticator: bobAuthenticator, SerializerSpec: api.CBORSerializerSpec,
+			Authenticator: bobAuthenticator, SerializerSpec: api.MsgPackSerializerSpec,
 			Direct: &api.DirectConfig{ICEServers: []api.WebRTCICEServer{}},
 		})
 	}
@@ -230,7 +231,7 @@ func TestRevokedUserIsCutOff(t *testing.T) {
 	// A share sent to Bob still opens: the Hub lets him in as its downloader, and the share
 	// service decides each download. That's all he can do, whatever the Hub lets through.
 	base, err := api.ConnectInMemoryBase(cloudRouter, deviceRealm, revokedUser, common.RoleShareGuest,
-		&serializers.CBORSerializer{}, 16)
+		&serializers.MsgPackSerializer{}, 16)
 	require.NoError(t, err)
 	guest, err := api.NewSession(base, base.Serializer())
 	require.NoError(t, err)

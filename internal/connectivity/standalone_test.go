@@ -74,7 +74,7 @@ func TestStandaloneServesApplicationAndStopsRelays(t *testing.T) {
 			Session: backend, Procedures: []string{"com.deskconn.echo", "com.deskconn.transfer"},
 			NewSession: func(id, role string) (*api.Session, error) {
 				//nolint:contextcheck // BaseSession constructors have no context API.
-				base, joinErr := api.ConnectInMemoryBase(local, "local", id, role, &serializers.CBORSerializer{}, 16)
+				base, joinErr := api.ConnectInMemoryBase(local, "local", id, role, &serializers.MsgPackSerializer{}, 16)
 				if joinErr != nil {
 					return nil, joinErr
 				}
@@ -116,7 +116,7 @@ func TestStandaloneServesApplicationAndStopsRelays(t *testing.T) {
 		}, time.Second, 10*time.Millisecond)
 	}
 	rtc, err := api.ConnectWebRTCContext(ctx, &api.WebRTCClientConfig{
-		Session: quic.Session, Realm: standaloneTestRealm, Serializer: api.CBORSerializerSpec,
+		Session: quic.Session, Realm: standaloneTestRealm, Serializer: api.MsgPackSerializerSpec,
 		Authenticator:        auth.NewWAMPCRAAuthenticator("carol", "password", nil),
 		ProcedureWebRTCOffer: app.ProcedureWebRTCOffer, TopicAnswererOnCandidate: app.TopicAnswererOnCandidate,
 		TopicOffererOnCandidate: app.TopicOffererOnCandidate,
