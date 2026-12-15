@@ -33,6 +33,11 @@ func (appAuthorizer) Authorize(session api.BaseSession, message messages.Message
 		call, ok := message.(*messages.Call)
 		return ok && call.Procedure() == common.ProcedureShareOpen, nil
 	}
+	// The files site's key works with files, and nothing else, whatever the Hub lets through.
+	if session.AuthRole() == common.RoleFiles {
+		call, ok := message.(*messages.Call)
+		return ok && common.FilesMayCall(call.Procedure()), nil
+	}
 	switch message.Type() {
 	case messages.MessageTypeCall, messages.MessageTypeRegister, messages.MessageTypeSubscribe:
 		return true, nil

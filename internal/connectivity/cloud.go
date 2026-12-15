@@ -102,6 +102,18 @@ func Run(ctx context.Context, app *App, config *CloudConfig) error {
 	}
 }
 
+// filesPermissions are common.RoleFiles's on the device router, as common.FilesMayCall.
+func filesPermissions() []api.Permission {
+	permissions := []api.Permission{
+		{URI: common.ProcedureFilePrefix, MatchPolicy: protocol.MatchPrefix, AllowCall: true},
+		{URI: "com.deskconn.webrtc.", MatchPolicy: protocol.MatchPrefix, AllowPublish: true, AllowSubscribe: true},
+	}
+	for _, procedure := range common.FilesProcedures() {
+		permissions = append(permissions, api.Permission{URI: procedure, MatchPolicy: protocol.MatchExact, AllowCall: true})
+	}
+	return permissions
+}
+
 func NewDeviceRouter(realm string) (*api.Router, error) {
 	router, err := api.NewRouter(nil)
 	if err != nil {
@@ -117,6 +129,8 @@ func NewDeviceRouter(realm string) (*api.Router, error) {
 		{Name: common.RoleShareGuest, Permissions: []api.Permission{
 			{URI: common.ProcedureShareOpen, MatchPolicy: protocol.MatchExact, AllowCall: true},
 		}},
+		// The files site's key: file operations only (common.FilesMayCall).
+		{Name: common.RoleFiles, Permissions: filesPermissions()},
 	}}); err != nil {
 		router.Close()
 		return nil, err
@@ -350,7 +364,9 @@ func cloudCycle(
 // through the router, which ends only the routed ones.
 func listAccess(ctx context.Context, device *api.Session, config *CloudConfig, app *App, policy *Authenticator,
 	endSessions func(context.Context, []string)) error {
-	result := device.Call(config.ProcedureListKeys).SendContext(ctx)
+	// With the keys of roles the router lets in, such as the files site's, each role's in an
+	// entry of its own.
+	result := device.Call(config.ProcedureListKeys).Kwarg("key_roles", true).SendContext(ctx)
 	if result.Err != nil {
 		return result.Err
 	}
@@ -374,6 +390,9 @@ func listAccess(ctx context.Context, device *api.Session, config *CloudConfig, a
 	previous := policy.authIDs()
 	var ended []string
 	for _, principal := range principals {
+		if principal.AuthRole == common.RoleFiles {
+			continue
+		}
 		if role, exists := policy.role(principal.AuthID); exists && role != principal.AuthRole {
 			ended = append(ended, principal.AuthID)
 		}

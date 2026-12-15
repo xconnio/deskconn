@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/xconnio/deskconn/internal/common"
 	"github.com/xconnio/xconn/bindings/go/auth"
 )
 
@@ -20,10 +21,12 @@ type CryptosignPrincipal struct {
 	KeyExpiresAt map[string]int64 `json:"key_expires_at,omitempty"`
 }
 
-// Authenticator owns a synchronized snapshot of the cloud-authorized keys.
+// Authenticator owns a synchronized snapshot of the cloud-authorized keys. An account may have
+// more than one entry: its own keys with its role, and keys with a role of their own, such as
+// the files site's (common.RoleFiles).
 type Authenticator struct {
 	mu         sync.Mutex
-	principals map[string]CryptosignPrincipal
+	principals map[string][]CryptosignPrincipal
 }
 
 func NewAuthenticator(principals []*CryptosignPrincipal) *Authenticator {
@@ -41,10 +44,14 @@ func (a *Authenticator) Authenticate(request auth.Request) (auth.Response, error
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	principal, exists := a.principals[request.AuthID()]
-	if !exists || !slices.Contains(principal.AuthorizedKeys, cryptosign.PublicKey()) {
+	entries := a.principals[request.AuthID()]
+	index := slices.IndexFunc(entries, func(entry CryptosignPrincipal) bool {
+		return slices.Contains(entry.AuthorizedKeys, cryptosign.PublicKey())
+	})
+	if index < 0 {
 		return nil, fmt.Errorf("unknown identity or public key")
 	}
+	principal := entries[index]
 	if expiresAt, expires := principal.KeyExpiresAt[cryptosign.PublicKey()]; expires && time.Now().Unix() >= expiresAt {
 		return nil, fmt.Errorf("public key expired")
 	}
@@ -52,7 +59,7 @@ func (a *Authenticator) Authenticate(request auth.Request) (auth.Response, error
 }
 
 func (a *Authenticator) SetPrincipals(principals []*CryptosignPrincipal) {
-	snapshot := make(map[string]CryptosignPrincipal, len(principals))
+	snapshot := make(map[string][]CryptosignPrincipal, len(principals))
 	for _, principal := range principals {
 		if principal == nil {
 			continue
@@ -60,7 +67,7 @@ func (a *Authenticator) SetPrincipals(principals []*CryptosignPrincipal) {
 		copy := *principal
 		copy.AuthorizedKeys = slices.Clone(principal.AuthorizedKeys)
 		copy.KeyExpiresAt = maps.Clone(principal.KeyExpiresAt)
-		snapshot[copy.AuthID] = copy
+		snapshot[copy.AuthID] = append(snapshot[copy.AuthID], copy)
 	}
 	a.mu.Lock()
 	a.principals = snapshot
@@ -88,10 +95,15 @@ func (a *Authenticator) authIDs() []string {
 	return slices.Collect(maps.Keys(a.principals))
 }
 
-// role returns authID's role, if it has an entry.
+// role returns authID's role on the machine, if it has an entry: its account's, not one of its
+// keys' own (common.RoleFiles).
 func (a *Authenticator) role(authID string) (string, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	principal, exists := a.principals[authID]
-	return principal.AuthRole, exists
+	for _, principal := range a.principals[authID] {
+		if principal.AuthRole != common.RoleFiles {
+			return principal.AuthRole, true
+		}
+	}
+	return "", false
 }
