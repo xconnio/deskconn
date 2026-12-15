@@ -192,7 +192,8 @@ func groupHelpExamples(group string) []string {
 			"desk vpn disconnect", "desk vpn serve", "desk vpn stop"}
 	case "agent":
 		return []string{"desk agent ls", "desk agent ls office", "desk agent resume <session-id>",
-			"desk agent resume <session-id> --machine office"}
+			"desk agent resume <session-id> --machine office", "desk agent remove <session-id>",
+			"desk agent rm <session-id> --machine office --force"}
 	case "self":
 		return []string{"desk self version", "desk self update"}
 	case "standalone":

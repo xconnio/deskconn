@@ -70,7 +70,7 @@ enable stays off, until it's enabled.
 | `resource-monitor` | app     | See and signal processes, list installed apps                       |
 | `text-editor`      | app     | Edit text files and see their git changes (needs `files`)           |
 | `code-review`      | app     | Review uncommitted changes and commits in git repos (needs `files`) |
-| `claude`, `codex`  | app     | List and resume agent sessions (needs `terminal`; listed if installed) |
+| `claude`, `codex`  | app     | List, resume and remove agent sessions (needs `terminal`; listed if installed) |
 | `ports`            | feature | Port forwarding to and from the machine (`desk port`)               |
 | `ssh-agent`        | feature | SSH agent forwarding into shells (needs `terminal`)                 |
 | `logs`             | feature | Stream the daemon's logs (`desk machine logs`)                      |

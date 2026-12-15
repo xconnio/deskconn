@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -20,20 +21,26 @@ import (
 	"github.com/xconnio/deskconn/internal/agent"
 	"github.com/xconnio/deskconn/internal/common"
 	"github.com/xconnio/deskconn/internal/deskconn"
+	"github.com/xconnio/deskconn/internal/userd"
 )
 
 type agentCommands struct {
 	ls     *kingpin.CmdClause
 	resume *kingpin.CmdClause
+	remove *kingpin.CmdClause
 
 	lsMachine *string
 
 	resumeSessionID *string
 	resumeMachine   *string
+
+	removeSessionID *string
+	removeMachine   *string
+	removeForce     *bool
 }
 
 func registerAgentCommands(app *kingpin.Application, cfgDirectory string) *agentCommands {
-	agentCmd := app.Command("agent", "List and resume Claude Code and Codex sessions")
+	agentCmd := app.Command("agent", "List, resume and remove Claude Code and Codex sessions")
 
 	lsCmd := agentCmd.Command("ls", "List agent sessions for this project, on this machine or another one")
 	// Unlike machineArg, machine is optional here: omitting it lists this machine's own sessions.
@@ -45,12 +52,23 @@ func registerAgentCommands(app *kingpin.Application, cfgDirectory string) *agent
 	resumeMachine := resumeCmd.Flag("machine", "Machine the session is on (default: this machine)").
 		HintAction(machineCompletions(cfgDirectory)).String()
 
+	removeCmd := agentCmd.Command("remove",
+		"Permanently delete an agent session by id on the machine where it lives (see `agent ls`)").Alias("rm")
+	removeSessionID := removeCmd.Arg("session-id", "Session id (or a unique prefix of one) to delete").Required().String()
+	removeMachine := removeCmd.Flag("machine", "Machine the session is on (default: this machine)").
+		HintAction(machineCompletions(cfgDirectory)).String()
+	removeForce := removeCmd.Flag("force", "Delete without asking for confirmation").Short('f').Bool()
+
 	return &agentCommands{
 		ls:              lsCmd,
 		resume:          resumeCmd,
+		remove:          removeCmd,
 		lsMachine:       lsMachine,
 		resumeSessionID: resumeSessionID,
 		resumeMachine:   resumeMachine,
+		removeSessionID: removeSessionID,
+		removeMachine:   removeMachine,
+		removeForce:     removeForce,
 	}
 }
 
@@ -60,6 +78,8 @@ func dispatchAgentCommand(parsedCmd string, cmds *agentCommands, cfgDirectory st
 		exitOnErr(runAgentLs(cfgDirectory, *cmds.lsMachine))
 	case cmds.resume.FullCommand():
 		exitOnErr(runAgentResume(cfgDirectory, *cmds.resumeMachine, *cmds.resumeSessionID))
+	case cmds.remove.FullCommand():
+		exitOnErr(runAgentRemove(cfgDirectory, *cmds.removeMachine, *cmds.removeSessionID, *cmds.removeForce))
 	default:
 		return false
 	}
@@ -240,6 +260,66 @@ func runAgentResume(cfgDirectory, machine, id string) error {
 	// machine runs the agent as the user's own shell finds it (see userd's userCommand).
 	return deskconn.RunExec(context.Background(), deskconn.DefaultMode(cfgDirectory, realm), realm, cfgDirectory,
 		path, append([]string{cmdName}, args...))
+}
+
+// runAgentRemove permanently deletes the session matching id on machine, this one if empty, in
+// the same project `desk agent ls` lists there, asking first unless force is set.
+func runAgentRemove(cfgDirectory, machine, id string, force bool) error {
+	path, err := agentProjectPath()
+	if err != nil {
+		return err
+	}
+	sessions, err := agentSessions(cfgDirectory, machine, path)
+	if err != nil {
+		return err
+	}
+	match, err := findAgentSession(sessions, id, machine, path)
+	if err != nil {
+		return err
+	}
+
+	if !force {
+		fmt.Printf("Title:   %s\nSession: %s\nAgent:   %s\nMachine: %s\n",
+			cmp.Or(match.Title, "(untitled)"), match.SessionID, match.Tool, agentMachineLabel(machine))
+		confirmed, err := confirmPrompt("Permanently delete this session? (y/N): ", false)
+		if err != nil {
+			return err
+		}
+		if !confirmed {
+			fmt.Println("remove cancelled")
+			return nil
+		}
+	}
+
+	if err := deleteAgentSession(cfgDirectory, machine, path, match); err != nil {
+		return err
+	}
+	fmt.Printf("deleted %s session %s on %s\n", match.Tool, match.SessionID, agentMachineLabel(machine))
+	return nil
+}
+
+// deleteAgentSession deletes session, of the project at path, on machine: this one if empty.
+func deleteAgentSession(cfgDirectory, machine, path string, session common.AgentSessionSummary) error {
+	ctx := context.Background()
+	if machine == "" {
+		return userd.DeleteAgentSession(ctx, session.Tool, path, session.SessionID)
+	}
+
+	realm, err := deskconn.MachineRealm(machine, cfgDirectory)
+	if err != nil {
+		return fmt.Errorf("unknown machine %q: %w", machine, err)
+	}
+	payload, err := json.Marshal(common.AgentSessionDeleteArgs{Path: path, SessionID: session.SessionID})
+	if err != nil {
+		return fmt.Errorf("failed to marshal request: %w", err)
+	}
+	_, _, procedure := common.AgentProcedures(session.Tool)
+	err = deskconn.FileOp(ctx, realm, cfgDirectory, procedure, payload)
+	if err != nil && strings.Contains(err.Error(), common.ErrNoSuchProcedure) {
+		// Its sessions were just listed, so the agent is there and enabled.
+		return fmt.Errorf("desk on %s can't delete agent sessions yet: update it there with `desk self update`", machine)
+	}
+	return err
 }
 
 // agentResumeCommand returns the command resuming tool's session sessionID.

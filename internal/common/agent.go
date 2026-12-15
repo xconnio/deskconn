@@ -36,14 +36,21 @@ type AgentSessionListArgs struct {
 	Limit  int    `json:"limit,omitempty"`
 }
 
-// AgentTools are the agents whose sessions deskconn lists and resumes.
+// AgentSessionDeleteArgs asks to delete the session with the full id SessionID of the project
+// at Path.
+type AgentSessionDeleteArgs struct {
+	Path      string `json:"path"`
+	SessionID string `json:"session_id"`
+}
+
+// AgentTools are the agents whose sessions deskconn lists, resumes and deletes.
 func AgentTools() []string { return []string{ClaudeTool, CodexTool} }
 
 // AgentProcedures returns the procedures serving tool's sessions: each agent is its own app,
 // so a machine only has those of the agents installed on it.
-func AgentProcedures(tool string) (list, projects string) {
+func AgentProcedures(tool string) (list, projects, del string) {
 	if tool == CodexTool {
-		return ProcedureCodexSessionList, ProcedureCodexProjectList
+		return ProcedureCodexSessionList, ProcedureCodexProjectList, ProcedureCodexSessionDelete
 	}
-	return ProcedureClaudeSessionList, ProcedureClaudeProjectList
+	return ProcedureClaudeSessionList, ProcedureClaudeProjectList, ProcedureClaudeSessionDelete
 }
