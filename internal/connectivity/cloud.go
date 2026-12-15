@@ -278,7 +278,7 @@ func cloudCycle(
 	}
 	// The device is what clients connect to directly: it advertises itself with Expose below
 	// and never looks for a direct path of its own.
-	client := &api.Client{SerializerSpec: api.CBORSerializerSpec, Authenticator: authenticator, RoutedOnly: true}
+	client := &api.Client{SerializerSpec: api.MsgPackSerializerSpec, Authenticator: authenticator, RoutedOnly: true}
 	device, err := connection.OpenSession(initialization, credentials.Realm, client)
 	if err != nil {
 		return err

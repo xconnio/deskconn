@@ -209,7 +209,7 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 	bobAuthenticator, err := auth.NewCryptoSignAuthenticator("bob", bobPrivate, nil)
 	require.NoError(t, err)
 	directConfig := &api.WebRTCClientConfig{
-		Session: caller, Realm: deviceRealm, Authenticator: bobAuthenticator, Serializer: api.CBORSerializerSpec,
+		Session: caller, Realm: deviceRealm, Authenticator: bobAuthenticator, Serializer: api.MsgPackSerializerSpec,
 		ProcedureWebRTCOffer:     app.ProcedureWebRTCOffer,
 		TopicAnswererOnCandidate: app.TopicAnswererOnCandidate,
 		TopicOffererOnCandidate:  app.TopicOffererOnCandidate,
@@ -272,7 +272,7 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	defer connection.Close()
 	managed, err := connection.OpenSession(ctx, deviceRealm, &api.Client{
-		Authenticator: bobAuthenticator, SerializerSpec: api.CBORSerializerSpec,
+		Authenticator: bobAuthenticator, SerializerSpec: api.MsgPackSerializerSpec,
 		Direct: &api.DirectConfig{ICEServers: []api.WebRTCICEServer{}},
 	})
 	require.NoError(t, err)
@@ -286,7 +286,7 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	defer survivorConnection.Close()
 	managedSurvivor, err := survivorConnection.OpenSession(ctx, deviceRealm, &api.Client{
-		Authenticator: bobAuthenticator, SerializerSpec: api.CBORSerializerSpec,
+		Authenticator: bobAuthenticator, SerializerSpec: api.MsgPackSerializerSpec,
 		Direct: &api.DirectConfig{ICEServers: []api.WebRTCICEServer{}},
 	})
 	require.NoError(t, err)
