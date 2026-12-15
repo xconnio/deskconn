@@ -9,6 +9,9 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+
+	pty "github.com/aymanbagabas/go-pty"
+	"golang.org/x/sys/unix"
 )
 
 // The Unix PTY's reading ends on its own once the shell exits.
@@ -43,6 +46,28 @@ func signalGroup(pid int, sig syscall.Signal) {
 	if pid > 0 {
 		_ = syscall.Kill(-pid, sig)
 	}
+}
+
+// foregroundBusy is whether a process group other than the shell's has the terminal, as a local
+// terminal checks before it closes a tab; nil if that can't be told. The shell leads its own.
+func foregroundBusy(ptmx pty.Pty, shellPID int) *bool {
+	unixPtmx, ok := ptmx.(pty.UnixPty)
+	if !ok {
+		return nil
+	}
+	conn, err := unixPtmx.Master().SyscallConn()
+	if err != nil {
+		return nil
+	}
+	var foreground int
+	var ioctlErr error
+	if err := conn.Control(func(fd uintptr) {
+		foreground, ioctlErr = unix.IoctlGetInt(int(fd), unix.TIOCGPGRP)
+	}); err != nil || ioctlErr != nil {
+		return nil
+	}
+	busy := foreground != shellPID
+	return &busy
 }
 
 // catchTerminate catches SIGTERM, the system stopping the worker, from before its session

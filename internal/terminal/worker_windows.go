@@ -9,6 +9,7 @@ import (
 	"time"
 	"unsafe"
 
+	pty "github.com/aymanbagabas/go-pty"
 	"golang.org/x/sys/windows"
 )
 
@@ -76,6 +77,9 @@ func (p processTracker) release() {
 		_ = windows.CloseHandle(p.job)
 	}
 }
+
+// foregroundBusy can't be told: a ConPTY has no foreground process group.
+func foregroundBusy(pty.Pty, int) *bool { return nil }
 
 // catchTerminate catches nothing: no signal terminates a Windows worker.
 func catchTerminate() (terminated <-chan os.Signal, stop func()) {

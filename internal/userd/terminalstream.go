@@ -87,7 +87,7 @@ func (d *Deskconn) handleTerminalStream(stream net.Conn, caller string) {
 		list := make([]common.TerminalSession, 0, len(sessions))
 		for _, s := range sessions {
 			list = append(list, common.TerminalSession{ID: s.ID, Command: s.Command, Created: s.Created,
-				Attached: s.Attached})
+				Attached: s.Attached, Busy: s.Busy})
 		}
 		_ = ts.sendControl(common.TerminalControlMsg{Sessions: list})
 	case common.TerminalOpTerminate:

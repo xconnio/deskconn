@@ -104,4 +104,7 @@ type TerminalSession struct {
 	Command  string    `json:"command"`
 	Created  time.Time `json:"created"`
 	Attached bool      `json:"attached"`
+	// Busy is whether a program other than the shell has the terminal, which ending the session
+	// would end. Unset if that can't be told: on Windows, or for a session an older daemon started.
+	Busy *bool `json:"busy,omitempty"`
 }
