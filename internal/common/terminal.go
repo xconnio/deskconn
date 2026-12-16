@@ -107,4 +107,11 @@ type TerminalSession struct {
 	// Busy is whether a program other than the shell has the terminal, which ending the session
 	// would end. Unset if that can't be told: on Windows, or for a session an older daemon started.
 	Busy *bool `json:"busy,omitempty"`
+	// ForegroundCommand is the program that has the terminal now, the shell at its prompt: its
+	// name, such as "vim", with the subcommand of a few known tools, such as "cargo test". Its
+	// other arguments may hold secrets and are never included.
+	ForegroundCommand string `json:"foreground_command,omitempty"`
+	// Cwd is the absolute path of the directory the shell is in now. Like ForegroundCommand, it's
+	// empty if it can't be told, in the same cases as Busy.
+	Cwd string `json:"cwd,omitempty"`
 }

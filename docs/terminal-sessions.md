@@ -169,12 +169,18 @@ The first message is the request; the machine replies with one control message, 
 | --- | --- | --- |
 | `create` | `cols`, `rows`, `dir` | `session`, `token`, `offset`, `snapshot`, `history_gap`; then attached |
 | `attach` | `session`, `cols`, `rows`, `takeover`, `token`, `since` | as for `create` |
-| `list` | | `sessions`: `id`, `command`, `created`, `attached`, `busy` |
+| `list` | | `sessions`: `id`, `command`, `created`, `attached`, `busy`, `foreground_command`, `cwd` |
 | `terminate` | `session` | `session` |
 
 `busy` is whether a program other than the shell has the terminal, for a client to ask before it
 terminates the session. It's left out when it can't be told: on Windows, and for a session whose worker
 an older daemon started.
+
+`foreground_command` is the program that has the terminal now, the shell at its prompt, and `cwd` the
+absolute path of the directory the shell is in now, whether or not the session is attached. They're left
+out in the same cases as `busy`; `command`, the shell the session started with, is always there. Only the
+program's name is given (`vim`, `htop`), with the subcommand of a few known tools (`cargo test`, `git
+log`): other arguments may hold secrets, so they never leave the machine.
 
 While attached:
 

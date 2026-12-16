@@ -112,13 +112,21 @@ func listSessions(mode, realm, cfgDirectory, machine string) error {
 		return nil
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	_, _ = fmt.Fprintln(w, "ID\tSTARTED\tATTACHED\tCOMMAND")
+	_, _ = fmt.Fprintln(w, "ID\tSTARTED\tATTACHED\tCOMMAND\tDIRECTORY")
 	for _, s := range reply.Sessions {
 		attached := "no"
 		if s.Attached {
 			attached = "yes"
 		}
-		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", s.ID, s.Created.Local().Format(time.DateTime), attached, s.Command)
+		command, dir := s.ForegroundCommand, s.Cwd
+		if command == "" {
+			command = s.Command
+		}
+		if dir == "" {
+			dir = "-"
+		}
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", s.ID, s.Created.Local().Format(time.DateTime), attached,
+			command, dir)
 	}
 	return w.Flush()
 }

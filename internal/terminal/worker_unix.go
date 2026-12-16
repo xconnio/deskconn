@@ -48,26 +48,27 @@ func signalGroup(pid int, sig syscall.Signal) {
 	}
 }
 
-// foregroundBusy is whether a process group other than the shell's has the terminal, as a local
-// terminal checks before it closes a tab; nil if that can't be told. The shell leads its own.
-func foregroundBusy(ptmx pty.Pty, shellPID int) *bool {
+// foreground is whether a process group other than the shell's has the terminal, as a local
+// terminal checks before it closes a tab, and the command that group runs; nil and empty if that
+// can't be told. The shell leads its own.
+func foreground(ptmx pty.Pty, shellPID int) (*bool, string) {
 	unixPtmx, ok := ptmx.(pty.UnixPty)
 	if !ok {
-		return nil
+		return nil, ""
 	}
 	conn, err := unixPtmx.Master().SyscallConn()
 	if err != nil {
-		return nil
+		return nil, ""
 	}
-	var foreground int
+	var group int
 	var ioctlErr error
 	if err := conn.Control(func(fd uintptr) {
-		foreground, ioctlErr = unix.IoctlGetInt(int(fd), unix.TIOCGPGRP)
+		group, ioctlErr = unix.IoctlGetInt(int(fd), unix.TIOCGPGRP)
 	}); err != nil || ioctlErr != nil {
-		return nil
+		return nil, ""
 	}
-	busy := foreground != shellPID
-	return &busy
+	busy := group != shellPID
+	return &busy, groupCommand(group)
 }
 
 // catchTerminate catches SIGTERM, the system stopping the worker, from before its session
