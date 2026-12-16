@@ -32,13 +32,14 @@ func TestExpiredKeysAreRefused(t *testing.T) {
 
 }
 
-// TestKeysWithARoleOfTheirOwnLogInWithIt: the files site's key logs in with its own role, and
-// the account's keys keep the account's, though both are listed under the same identity.
+// TestKeysWithARoleOfTheirOwnLogInWithIt: the sites' keys log in with their own roles,
+// and the account's keys keep the account's, though all are listed under the same identity.
 func TestKeysWithARoleOfTheirOwnLogInWithIt(t *testing.T) {
 	const id = "alice"
 	policy := app.NewAuthenticator([]*app.CryptosignPrincipal{
 		{AuthID: id, AuthorizedKeys: []string{"laptop"}, AuthRole: "owner"},
 		{AuthID: id, AuthorizedKeys: []string{"files-site"}, AuthRole: common.RoleFiles},
+		{AuthID: id, AuthorizedKeys: []string{"shell-site"}, AuthRole: common.RoleShell},
 	})
 	role := func(key string) string {
 		hello := messages.NewHello(deviceRealm, id, nil, nil, []string{"cryptosign"})
@@ -48,4 +49,5 @@ func TestKeysWithARoleOfTheirOwnLogInWithIt(t *testing.T) {
 	}
 	require.Equal(t, "owner", role("laptop"))
 	require.Equal(t, common.RoleFiles, role("files-site"))
+	require.Equal(t, common.RoleShell, role("shell-site"))
 }

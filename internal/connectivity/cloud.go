@@ -102,13 +102,16 @@ func Run(ctx context.Context, app *App, config *CloudConfig) error {
 	}
 }
 
-// filesPermissions are common.RoleFiles's on the device router, as common.FilesMayCall.
-func filesPermissions() []api.Permission {
+// sitePermissions are a site's role's on the device router, as common.SiteMayCall.
+func sitePermissions(role string) []api.Permission {
 	permissions := []api.Permission{
-		{URI: common.ProcedureFilePrefix, MatchPolicy: protocol.MatchPrefix, AllowCall: true},
 		{URI: "com.deskconn.webrtc.", MatchPolicy: protocol.MatchPrefix, AllowPublish: true, AllowSubscribe: true},
 	}
-	for _, procedure := range common.FilesProcedures() {
+	if role == common.RoleFiles {
+		permissions = append(permissions,
+			api.Permission{URI: common.ProcedureFilePrefix, MatchPolicy: protocol.MatchPrefix, AllowCall: true})
+	}
+	for _, procedure := range common.SiteProcedures(role) {
 		permissions = append(permissions, api.Permission{URI: procedure, MatchPolicy: protocol.MatchExact, AllowCall: true})
 	}
 	return permissions
@@ -121,7 +124,7 @@ func NewDeviceRouter(realm string) (*api.Router, error) {
 	}
 	permissions := []api.Permission{{URI: "com.deskconn.", MatchPolicy: protocol.MatchPrefix, AllowCall: true},
 		{URI: "com.deskconn.webrtc.", MatchPolicy: protocol.MatchPrefix, AllowPublish: true, AllowSubscribe: true}}
-	if err = router.AddRealm(realm, &api.RealmConfig{AutoDiscloseCaller: true, Meta: true, Roles: []api.RealmRole{
+	roles := []api.RealmRole{
 		{Name: "owner", Permissions: permissions},
 		{Name: "admin", Permissions: permissions},
 		{Name: "member", Permissions: permissions},
@@ -129,9 +132,14 @@ func NewDeviceRouter(realm string) (*api.Router, error) {
 		{Name: common.RoleShareGuest, Permissions: []api.Permission{
 			{URI: common.ProcedureShareOpen, MatchPolicy: protocol.MatchExact, AllowCall: true},
 		}},
-		// The files site's key: file operations only (common.FilesMayCall).
-		{Name: common.RoleFiles, Permissions: filesPermissions()},
-	}}); err != nil {
+	}
+	// Our sites' keys: what each site is for only (common.SiteMayCall).
+	for _, role := range common.SiteRoles() {
+		roles = append(roles, api.RealmRole{Name: role, Permissions: sitePermissions(role)})
+	}
+	if err = router.AddRealm(realm, &api.RealmConfig{
+		AutoDiscloseCaller: true, Meta: true, Roles: roles,
+	}); err != nil {
 		router.Close()
 		return nil, err
 	}
@@ -390,7 +398,7 @@ func listAccess(ctx context.Context, device *api.Session, config *CloudConfig, a
 	previous := policy.authIDs()
 	var ended []string
 	for _, principal := range principals {
-		if principal.AuthRole == common.RoleFiles {
+		if common.IsSiteRole(principal.AuthRole) {
 			continue
 		}
 		if role, exists := policy.role(principal.AuthID); exists && role != principal.AuthRole {
