@@ -59,11 +59,13 @@ realms:
       # The files site's key (iam.key_roles): reads who it is and the account's machines, and
       # renews or removes itself; not the account's other keys. On the machines, only their files
       # (iam.resources.key_roles).
-      'user:files':
+      'user:files': &machines_site
         - {uri: io.xconn.iam.account.get, match: exact, allow: [call]}
         - {uri: io.xconn.iam.resource.list, match: exact, allow: [call]}
         - {uri: io.xconn.iam.principal.rotate, match: exact, allow: [call]}
         - {uri: io.xconn.iam.principal.delete, match: exact, allow: [call]}
+      # The shell site's key: the same here. On the machines, only shells.
+      'user:shell': *machines_site
       'user:cryptosign':
         - {uri: io.xconn.iam., allow: [call]}
         - {uri: com.deskconn.webrtc., allow: [call, register, subscribe, publish]}
@@ -89,7 +91,7 @@ iam:
   role: 'user:cryptosign'
   password_role: 'user:cra'
   service_role: 'xconnio:deskconn:cloud:service:account'
-  key_roles: ['user:share', 'user:files']
+  key_roles: ['user:share', 'user:files', 'user:shell']
   # The router's own database (compose.yaml mounts it).
   store: {sqlite: /var/lib/deskconn-router/router.db}
   sender: {procedure: com.deskconn.email.send}
@@ -100,7 +102,7 @@ iam:
       - com.deskconn.share.release
       - com.deskconn.share.sync
     meta_api: true                      # machines watch wamp.session.on_leave
-    key_roles: ['user:files']           # the files site's key, with its own role below
+    key_roles: ['user:files', 'user:shell']   # the files and shell sites' keys, with their roles below
     roles:
       member: &member
         - {uri: com.deskconn., allow: [call]}
@@ -115,7 +117,7 @@ iam:
       admin: *member
       owner: *member
       # The files site's key: the machine's files, and a direct connection to it, only. The
-      # machine allows the same (deskconn's common.FilesMayCall).
+      # machine allows the same (deskconn's common.SiteMayCall).
       'user:files':
         - {uri: com.deskconn.file., allow: [call]}
         - {uri: com.deskconn.key.exchange, match: exact, allow: [call]}
@@ -124,6 +126,21 @@ iam:
         - {uri: com.deskconn.git.status, match: exact, allow: [call]}
         - {uri: com.deskconn.git.original, match: exact, allow: [call]}
         - {uri: com.deskconn.media.index.query, match: exact, allow: [call]}
+        - {uri: com.deskconn.webrtc.offer, match: exact, allow: [call]}
+        - *offerer_candidates
+        - *answerer_candidates
+        - {uri: io.xconn.peer.resolve, match: exact, allow: [call]}
+        - {uri: io.xconn.peer.offer, match: exact, allow: [call]}
+        - {uri: io.xconn.peer.offer.restart, match: exact, allow: [call]}
+        - {uri: io.xconn.peer.offerer_candidates, match: exact, allow: [publish]}
+        - {uri: io.xconn.peer.answerer_candidates, match: exact, allow: [subscribe]}
+      # The shell site's key: shells on the machine, and a direct connection to it, only, as the
+      # machine allows too.
+      'user:shell':
+        - {uri: com.deskconn.terminal.stream, match: exact, allow: [call]}
+        - {uri: com.deskconn.shell.stream, match: exact, allow: [call]}
+        - {uri: com.deskconn.key.exchange, match: exact, allow: [call]}
+        - {uri: com.deskconn.ping, match: exact, allow: [call]}
         - {uri: com.deskconn.webrtc.offer, match: exact, allow: [call]}
         - *offerer_candidates
         - *answerer_candidates

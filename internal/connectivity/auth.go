@@ -23,7 +23,7 @@ type CryptosignPrincipal struct {
 
 // Authenticator owns a synchronized snapshot of the cloud-authorized keys. An account may have
 // more than one entry: its own keys with its role, and keys with a role of their own, such as
-// the files site's (common.RoleFiles).
+// the files site's (common.IsSiteRole).
 type Authenticator struct {
 	mu         sync.Mutex
 	principals map[string][]CryptosignPrincipal
@@ -96,12 +96,12 @@ func (a *Authenticator) authIDs() []string {
 }
 
 // role returns authID's role on the machine, if it has an entry: its account's, not one of its
-// keys' own (common.RoleFiles).
+// keys' own (common.IsSiteRole).
 func (a *Authenticator) role(authID string) (string, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, principal := range a.principals[authID] {
-		if principal.AuthRole != common.RoleFiles {
+		if !common.IsSiteRole(principal.AuthRole) {
 			return principal.AuthRole, true
 		}
 	}
