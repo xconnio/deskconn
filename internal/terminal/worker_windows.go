@@ -78,8 +78,11 @@ func (p processTracker) release() {
 	}
 }
 
-// foregroundBusy can't be told: a ConPTY has no foreground process group.
-func foregroundBusy(pty.Pty, int) *bool { return nil }
+// foreground can't be told: a ConPTY has no foreground process group.
+func foreground(pty.Pty, int) (*bool, string) { return nil, "" }
+
+// workDir can't be told: PowerShell's process stays in the directory it started in.
+func workDir(int) string { return "" }
 
 // catchTerminate catches nothing: no signal terminates a Windows worker.
 func catchTerminate() (terminated <-chan os.Signal, stop func()) {

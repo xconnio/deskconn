@@ -159,6 +159,9 @@ func TestTerminalSessionSurvivesDisconnect(t *testing.T) {
 		sessions := listTerminals(t, d, terminalOwner)
 		return len(sessions) == 1 && sessions[0].ID == reply.Session && !sessions[0].Attached
 	}, terminalWait, 50*time.Millisecond)
+	detached := listTerminals(t, d, terminalOwner)[0]
+	require.Equal(t, filepath.Base(detached.Command), detached.ForegroundCommand)
+	require.True(t, filepath.IsAbs(detached.Cwd), "%q", detached.Cwd)
 
 	ts, again, err := openTerminal(t, d, terminalOwner,
 		common.TerminalControlMsg{Op: common.TerminalOpAttach, Session: reply.Session, Cols: 80, Rows: 24})

@@ -199,6 +199,47 @@ func TestListTellsBusySessions(t *testing.T) {
 	require.NoError(t, a.Close())
 }
 
+func TestListTellsForegroundCommandAndCwd(t *testing.T) {
+	m := newTestManager(t)
+	ctx := context.Background()
+	opts := shellOptions(t)
+	id, err := m.Create(ctx, opts)
+	require.NoError(t, err)
+	a, s := attach(t, m, id, AttachOptions{Cols: 80, Rows: 24})
+	s.waitFor(t, `\$ `)
+	var last SessionInfo
+	requireSession := func(attached bool, command, dir string) {
+		t.Helper()
+		// The temporary directory may be behind a symbolic link, as on macOS.
+		dir, err := filepath.EvalSymlinks(dir)
+		require.NoError(t, err)
+		require.Eventually(t, func() bool {
+			sessions, err := m.List(ctx, owner)
+			if err != nil || len(sessions) != 1 {
+				return false
+			}
+			last = sessions[0]
+			return last.Attached == attached && last.ForegroundCommand == command && last.Cwd == dir
+		}, waitTime, 20*time.Millisecond, "want %s in %s", command, dir)
+		require.Equal(t, opts.Command, last.Command)
+	}
+	requireSession(true, "bash", opts.WorkDir)
+
+	moved := t.TempDir()
+	require.NoError(t, a.Write([]byte("cd '"+moved+"'\n")))
+	requireSession(true, "bash", moved)
+	require.NoError(t, a.Write([]byte("sleep 1000\n")))
+	requireSession(true, "sleep", moved)
+	require.NoError(t, a.Write([]byte("\x03")))
+	requireSession(true, "bash", moved)
+
+	// A pipeline whose first program, its group's leader, has exited.
+	require.NoError(t, a.Write([]byte("true | sleep 1000\n")))
+	requireSession(true, "sleep", moved)
+	require.NoError(t, a.Detach())
+	requireSession(false, "sleep", moved)
+}
+
 func TestDaemonRestartFindsSessions(t *testing.T) {
 	m := newTestManager(t)
 	ctx := context.Background()
