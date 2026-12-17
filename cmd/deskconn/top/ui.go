@@ -413,16 +413,16 @@ func (m *Model) table(columns []topColumn, rows []topRow, list *topList, width, 
 			widths[i] = min(widths[i], column.max)
 		}
 	}
-	const gap = 2
+	gap := 2
 	total := gap * (len(columns) - 1)
 	for _, w := range widths {
 		total += w
 	}
-	for i, column := range columns {
-		if column.flex {
-			widths[i] = max(4, widths[i]+width-total)
-			break
-		}
+	if i := slices.IndexFunc(columns, func(column topColumn) bool { return column.flex }); i >= 0 {
+		widths[i] = max(4, widths[i]+width-total)
+	} else if len(columns) > 1 {
+		// Spread out, but not so far that a row is hard to follow across.
+		gap += max(0, min(20, (width-total)/(len(columns)-1)))
 	}
 
 	render := func(cells []string) string {
