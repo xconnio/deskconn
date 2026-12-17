@@ -96,12 +96,11 @@ func newTopStyles() topStyles {
 	}
 }
 
-// topLogo is "desk", drawn in the header's corner like k9s's.
-const topLogo = `     _           _
-  __| | ___  ___| | __
- / _` + "`" + ` |/ _ \/ __| |/ /
-| (_| |  __/\__ \   <
- \__,_|\___||___/_|\_\`
+// topLogo is "deskconn", drawn in the header's corner like k9s's.
+const topLogo = `    _        _
+ __| |___ __| |__ __ ___ _ _  _ _
+/ _` + "`" + ` / -_|_-< / // _/ _ \ ' \| ' \
+\__,_\___/__/_\_\\__\___/_||_|_||_|`
 
 // topHeaderHeight is the header's lines: the info, the key hints and the logo side by side.
 const topHeaderHeight = 6
@@ -154,12 +153,10 @@ func (m *Model) headerView() string {
 	infoBlock := lipgloss.NewStyle().PaddingLeft(1).PaddingRight(4).Render(strings.Join(infoLines, "\n"))
 
 	logo := m.styles.logo.Render(topLogo)
-	hintsWidth := m.width - lipgloss.Width(infoBlock) - lipgloss.Width(logo) - 2
-	if hintsWidth < 20 {
-		logo = ""
-		hintsWidth = m.width - lipgloss.Width(infoBlock)
+	hints := m.hintsView(m.width - lipgloss.Width(infoBlock))
+	if lipgloss.Width(infoBlock)+lipgloss.Width(hints)+lipgloss.Width(logo)+1 > m.width {
+		logo = "" // the hints matter more
 	}
-	hints := m.hintsView(hintsWidth)
 	gap := max(0, m.width-lipgloss.Width(infoBlock)-lipgloss.Width(hints)-lipgloss.Width(logo)-1)
 	return lipgloss.JoinHorizontal(lipgloss.Top, infoBlock, hints, strings.Repeat(" ", gap), logo)
 }
@@ -184,7 +181,7 @@ func (m *Model) hintsView(width int) string {
 				m.styles.hintLabel.Render(hint.label))
 		}
 		rendered := lipgloss.NewStyle().PaddingRight(3).Render(strings.Join(lines, "\n"))
-		if lipgloss.Width(strings.Join(append(columns, rendered), "")) > width {
+		if lipgloss.Width(lipgloss.JoinHorizontal(lipgloss.Top, append(columns, rendered)...)) > width {
 			break
 		}
 		columns = append(columns, rendered)
