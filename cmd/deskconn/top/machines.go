@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 
 	"github.com/xconnio/deskconn/internal/common"
 	"github.com/xconnio/deskconn/internal/deskconn"
@@ -139,35 +138,29 @@ func (v *topMachinesView) body(m *Model, width, height int) []string {
 	}
 
 	columns := []topColumn{
-		{title: "NAME", max: 32}, {title: "MODE"}, {title: "ALIAS", max: 24}, {title: "ID"},
-		{title: "ADDRESS", max: 48}, {title: "LOGIN", max: 24}, {title: "CONNECTED"},
+		{title: "NAME", max: 32}, {title: "STATUS", optional: true}, {title: "MODE"},
+		{title: "ALIAS", max: 24, optional: true}, {title: "ID", optional: true}, {title: "ADDRESS", max: 48},
+		{title: "LOGIN", max: 24}, {title: "CONNECTED", optional: true},
 	}
 	rows := make([]topRow, 0, len(entries))
 	for _, entry := range entries {
+		status := m.status[entry.target().realm]
+		style := m.statusStyle(status)
 		if standalone := entry.standalone; standalone != nil {
 			since := deskconn.ConnectedSince(m.connected, common.StandaloneMachineRealm(standalone.Name))
-			rows = append(rows, topRow{style: m.connectedStyle(since), cells: []string{
-				standalone.Name, "standalone", "", "", standalone.URL, standaloneLogin(*standalone), since,
+			rows = append(rows, topRow{style: style, cells: []string{
+				standalone.Name, status.cell(), "standalone", "", "", standalone.URL, standaloneLogin(*standalone), since,
 			}})
 			continue
 		}
 		machine := entry.machine
 		since := deskconn.ConnectedSince(m.connected, machine.Realm)
-		style := m.connectedStyle(since)
 		rows = append(rows, topRow{style: style, cells: []string{
-			machine.Name, "managed", machine.Alias, deskconn.ShortID(machine.Authid), "via the cloud", "account", since,
+			machine.Name, status.cell(), "managed", machine.Alias, deskconn.ShortID(machine.Authid), "via the cloud",
+			"account", since,
 		}})
 	}
 	return m.table(columns, rows, &v.list, width, height)
-}
-
-// connectedStyle is how a machine's row looks: highlighted while the daemon is connected to it
-// (since isn't empty).
-func (m *Model) connectedStyle(since string) lipgloss.Style {
-	if since != "" {
-		return m.styles.good
-	}
-	return m.styles.text
 }
 
 // standaloneLogin is how machine logs in, e.g. "key as bob".

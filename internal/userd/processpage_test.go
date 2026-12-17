@@ -9,6 +9,31 @@ import (
 	"github.com/xconnio/deskconn/internal/userd"
 )
 
+func TestPageProcessesKernelThreads(t *testing.T) {
+	infos := []userd.ProcessInfo{
+		{PID: 1, Cmdline: "init"}, {PID: 2}, {PID: 3, PPID: 2}, {PID: 4, PPID: 1, Status: "Z"},
+		{PID: 5, PPID: 1, Cmdline: "sh"},
+	}
+	page := userd.PageProcesses(infos, common.ProcessListArgs{HideKernel: true, Sort: common.ProcessSortPID})
+	require.Equal(t, 3, page.Matched)
+	require.Equal(t, 5, page.Total)
+
+	// In a container, 2 is like any other.
+	infos[1].Cmdline = "bash"
+	infos[2].Cmdline = "top"
+	require.Equal(t, 5, userd.PageProcesses(infos, common.ProcessListArgs{HideKernel: true}).Matched)
+}
+
+func TestPageProcessesFollow(t *testing.T) {
+	infos := []userd.ProcessInfo{{PID: 1}, {PID: 7}, {PID: 9}}
+	args := common.ProcessListArgs{Limit: 1, Sort: common.ProcessSortPID, Follow: 9}
+	require.Equal(t, 2, userd.PageProcesses(infos, args).Followed, "on another page")
+	args.Follow = 8
+	require.Equal(t, -1, userd.PageProcesses(infos, args).Followed)
+	args.Follow = 0
+	require.Equal(t, -1, userd.PageProcesses(infos, args).Followed)
+}
+
 func TestPageProcesses(t *testing.T) {
 	infos := []userd.ProcessInfo{
 		{PID: 4, Name: "zsh", User: standaloneBob, Status: "S", CPUPercent: 1, MemRSS: 10},

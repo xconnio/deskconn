@@ -51,7 +51,8 @@ type Model struct {
 
 	machines   []common.Machine
 	standalone []common.StandaloneMachine
-	connected  map[string]any // the daemon's connected machines, by realm
+	connected  map[string]any       // the daemon's connected machines, by realm
+	status     map[string]topStatus // by realm
 	daemonUp   bool
 	loggedIn   bool
 	refreshing bool
@@ -79,6 +80,7 @@ func NewModel(cfgDirectory, version string, remote Remote) *Model {
 		version:      version,
 		styles:       newTopStyles(),
 		remote:       remote,
+		status:       map[string]topStatus{},
 	}
 	m.load()
 	m.views = []topView{&topMachinesView{}}
@@ -112,7 +114,7 @@ func (m *Model) Close() {
 }
 
 func (m *Model) Init() tea.Cmd {
-	cmds := []tea.Cmd{m.fetchConnected()}
+	cmds := []tea.Cmd{m.fetchConnected(), m.checkMachines(), topStatusTick()}
 	// No cached machines yet: fetch them, as desk ls would.
 	if len(m.machines) == 0 && m.loggedIn {
 		cmds = append(cmds, m.refresh())
@@ -227,7 +229,16 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.flashErrorf("Couldn't fetch your machines: %v", msg.err)
 		}
 		m.machines = msg.machines
-		return m, m.setFlash(fmt.Sprintf("Fetched %d machine(s).", len(msg.machines)), false)
+		return m, tea.Batch(m.setFlash(fmt.Sprintf("Fetched %d machine(s).", len(msg.machines)), false),
+			m.checkMachines())
+	case topStatusMsg:
+		return m, m.setStatus(msg)
+	case topStatusTickMsg:
+		cmd := topStatusTick()
+		if len(m.views) == 1 { // only while they're listed
+			cmd = tea.Batch(cmd, m.checkMachines())
+		}
+		return m, cmd
 	case topConnectedMsg:
 		m.connected, m.daemonUp = msg.connected, msg.daemonUp
 		return m, nil
@@ -240,10 +251,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(cmd, m.fetchConnected())
 	case topPingMsg:
+		cmd := m.setStatus(topStatusMsg{realm: msg.target.realm, rtt: msg.rtt, err: msg.err})
 		if msg.err != nil {
-			return m, m.flashErrorf("Ping %s: %v", msg.target.name, msg.err)
+			return m, tea.Batch(cmd, m.flashErrorf("Ping %s: %v", msg.target.name, msg.err))
 		}
-		return m, m.setFlash(fmt.Sprintf("%s replied in %s.", msg.target.name, msg.rtt.Round(time.Millisecond)), false)
+		return m, tea.Batch(cmd, m.setFlash(fmt.Sprintf("%s replied in %s.", msg.target.name,
+			msg.rtt.Round(time.Millisecond)), false))
 	case topForwardEndedMsg:
 		return m, m.forwardEnded(msg)
 	}
@@ -310,7 +323,7 @@ func (m *Model) updateKey(msg tea.KeyMsg) tea.Cmd {
 			m.prompt = &topPrompt{text: view.filter()}
 		}
 	case "ctrl+r":
-		return tea.Batch(m.refresh(), m.fetchConnected())
+		return tea.Batch(m.refresh(), m.fetchConnected(), m.checkMachines())
 	}
 	return nil
 }

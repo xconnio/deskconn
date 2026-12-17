@@ -20,4 +20,8 @@ type ProcessListArgs struct {
 	// largest, PIDs and names from the smallest, unless Reverse is set.
 	Sort    string `json:"sort"`
 	Reverse bool   `json:"reverse"`
+	// HideKernel leaves Linux's kernel threads out.
+	HideKernel bool `json:"hide_kernel"`
+	// Follow is the PID of a process to return the row of, whichever page it's on, or 0.
+	Follow int32 `json:"follow"`
 }

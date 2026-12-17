@@ -3,6 +3,7 @@ package top
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,6 +30,7 @@ type topProcessPage struct {
 	Matched   int          `json:"matched"` // those the filter lets through, on any page
 	Total     int          `json:"total"`
 	Running   int          `json:"running"`
+	Followed  int          `json:"followed"` // the row of the process followed, or -1
 }
 
 // topSignalResult is what the machine reports for each process it signaled.
@@ -50,6 +52,7 @@ const (
 	topDefaultInterval = 2 * time.Second
 	topMinInterval     = time.Second
 	topMaxInterval     = 30 * time.Second
+	topSpinInterval    = 120 * time.Millisecond
 	// topHistory is how many samples the CPU and network sparklines show.
 	topHistory = 40
 )
@@ -73,10 +76,17 @@ type topResourcesView struct {
 	pending    int
 	pendingErr error
 
+	started time.Time // when it was opened
+	spin    int       // the spinner's frame
+
 	cpuHistory []float64
 	netHistory []float64
 
-	list     topList
+	list topList
+	// follow is the PID of the process the cursor stays on as they're sorted again, once
+	// it has been moved to one. Until then it stays at the top.
+	follow   int32
+	kernel   bool // kernel threads are listed too
 	search   string
 	sortBy   string
 	reverse  bool // sorted the other way: ascending for numbers, descending for names
@@ -99,6 +109,7 @@ type (
 		err      error
 	}
 	topResourcesTickMsg struct{ id int }
+	topSpinMsg          struct{ id int }
 	topSignalMsg        struct {
 		id      int
 		name    string
@@ -114,7 +125,23 @@ func newTopResourcesView(target topTarget) *topResourcesView {
 
 func (v *topResourcesView) start(m *Model) tea.Cmd {
 	v.id = m.newID()
-	return v.fetch(m)
+	v.started = time.Now()
+	return tea.Batch(v.fetch(m), v.spinTick())
+}
+
+func (v *topResourcesView) spinTick() tea.Cmd {
+	id := v.id
+	return tea.Tick(topSpinInterval, func(time.Time) tea.Msg { return topSpinMsg{id: id} })
+}
+
+// progress is a line on what's being waited for since the view was opened.
+func (v *topResourcesView) progress(m *Model, doing string) string {
+	frames := []rune("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
+	line := m.styles.accent.Render(string(frames[v.spin%len(frames)])) + " " + m.styles.dim.Render(doing+"…")
+	if waited := int(time.Since(v.started).Seconds()); waited > 0 {
+		line += m.styles.dim.Render(fmt.Sprintf(" %ds", waited))
+	}
+	return line
 }
 
 // close stops the updates: their messages are for a view no longer shown.
@@ -125,8 +152,11 @@ func (v *topResourcesView) filter() string { return v.search }
 
 func (v *topResourcesView) setFilter(filter string) {
 	v.search = filter
-	v.list = topList{}
+	v.toTop()
 }
+
+// toTop goes to the first process, whichever that is from now on.
+func (v *topResourcesView) toTop() { v.list, v.follow = topList{}, 0 }
 
 // fetch updates the machine's info and processes, asking for both at once: each is shown
 // as it comes.
@@ -176,6 +206,7 @@ func (v *topResourcesView) handle(m *Model, msg tea.Msg) (tea.Cmd, bool) {
 			v.netHistory = pushHistory(v.netHistory, networkRate(msg.info))
 		default:
 			v.page, v.pageArgs, v.procsLoaded, v.procsOff = msg.page, msg.args, true, msg.procsOff
+			v.followProcess()
 			cmd = v.fetchShown(m)
 		}
 		if msg.paging || v.pending > 0 {
@@ -191,6 +222,15 @@ func (v *topResourcesView) handle(m *Model, msg tea.Msg) (tea.Cmd, bool) {
 			return nil, false
 		}
 		return v.fetch(m), true
+	case topSpinMsg:
+		if msg.id != v.id {
+			return nil, false
+		}
+		if v.info != nil && v.procsLoaded {
+			return nil, true
+		}
+		v.spin++
+		return v.spinTick(), true
 	case topSignalMsg:
 		if msg.id != v.id {
 			return nil, false
@@ -235,13 +275,17 @@ func (v *topResourcesView) title(m *Model) string {
 func (v *topResourcesView) hints(*Model) []topHint {
 	return []topHint{
 		{"C", "Sort CPU"}, {"M", "Sort memory"}, {"N", "Sort name"}, {"I", "Sort PID"},
-		{"R", "Reverse sort"}, {"t", "Terminate"}, {"ctrl-k", "Kill"}, {"+/-", "Interval"},
+		{"R", "Reverse sort"}, {"K", "Kernel threads"}, {"t", "Terminate"}, {"ctrl-k", "Kill"}, {"+/-", "Interval"},
 		{"s", "Shell"}, {"l", "Logs"}, {"/", hintFilter},
 	}
 }
 
 func (v *topResourcesView) key(m *Model, key string) (tea.Cmd, bool) {
 	if v.list.move(key, v.page.Matched, v.height) {
+		v.follow = 0
+		if proc, ok := v.process(v.list.cursor); ok && v.list.cursor > 0 {
+			v.follow = proc.PID
+		}
 		return nil, true
 	}
 	sorts := map[string]string{"C": topSortCPU, "M": topSortMem, "N": topSortName, "I": topSortPID}
@@ -251,11 +295,20 @@ func (v *topResourcesView) key(m *Model, key string) (tea.Cmd, bool) {
 		} else {
 			v.sortBy, v.reverse = sortBy, false
 		}
+		v.toTop()
 		return nil, true
 	}
 	switch key {
 	case "R":
 		v.reverse = !v.reverse
+		v.toTop()
+	case "K":
+		v.kernel = !v.kernel
+		v.toTop()
+		if v.kernel {
+			return m.setFlash("Showing kernel threads.", false), true
+		}
+		return m.setFlash("Hiding kernel threads.", false), true
 	case "+", "=":
 		v.interval = min(topMaxInterval, v.interval+time.Second)
 		return m.setFlash(fmt.Sprintf("Updating every %s.", v.interval), false), true
@@ -318,7 +371,29 @@ func (v *topResourcesView) signaled(m *Model, msg topSignalMsg) tea.Cmd {
 
 // query is which processes to list, and in what order, on any page.
 func (v *topResourcesView) query() common.ProcessListArgs {
-	return common.ProcessListArgs{Search: v.search, Sort: v.sortBy, Reverse: v.reverse}
+	return common.ProcessListArgs{Search: v.search, Sort: v.sortBy, Reverse: v.reverse, HideKernel: !v.kernel}
+}
+
+// followProcess moves the cursor, and the rows with it, to where the page has the process
+// it was on. If that's gone, the cursor stays where it is, on another.
+func (v *topResourcesView) followProcess() {
+	if v.follow != 0 {
+		row := -1
+		if i := slices.IndexFunc(v.page.Processes, func(p topProcess) bool { return p.PID == v.follow }); i >= 0 {
+			row = v.pageArgs.Offset + i
+		} else if v.pageArgs.Follow == v.follow {
+			row = v.page.Followed
+		}
+		if row >= 0 {
+			v.list.offset += row - v.list.cursor
+			v.list.cursor = row
+			return
+		}
+	}
+	v.list.clamp(v.page.Matched)
+	if proc, ok := v.process(v.list.cursor); ok && v.list.cursor > 0 {
+		v.follow = proc.PID
+	}
 }
 
 // fetchProcs fetches the processes on screen and half as many on either side: all of them
@@ -330,7 +405,7 @@ func (v *topResourcesView) fetchProcs(m *Model, paging bool) tea.Cmd {
 		height = m.height // not drawn yet
 	}
 	args := v.query()
-	args.Offset, args.Limit = max(0, v.list.offset-height/2), 2*height
+	args.Offset, args.Limit, args.Follow = max(0, v.list.offset-height/2), 2*height, v.follow
 	id, realm := v.id, v.target.realm
 	return func() tea.Msg {
 		msg := topResourcesMsg{id: id, args: args, paging: paging}
@@ -349,7 +424,7 @@ func (v *topResourcesView) fetchShown(m *Model) tea.Cmd {
 	}
 	start, end := v.list.window(v.page.Matched, v.height)
 	query := v.query()
-	query.Offset, query.Limit = v.pageArgs.Offset, v.pageArgs.Limit
+	query.Offset, query.Limit, query.Follow = v.pageArgs.Offset, v.pageArgs.Limit, v.pageArgs.Follow
 	if v.pageArgs == query && start >= query.Offset && end <= query.Offset+len(v.page.Processes) {
 		return nil
 	}
@@ -374,7 +449,10 @@ func (v *topResourcesView) body(m *Model, width, height int) []string {
 				m.styles.dim.Render(fmt.Sprintf("Trying again every %s. Press esc to go back.", v.interval)),
 			}
 		}
-		return []string{m.styles.dim.Render("Getting the resources of " + v.target.name + "…")}
+		if m.status[v.target.realm].up() {
+			return []string{v.progress(m, "Getting the resources of "+v.target.name)}
+		}
+		return []string{v.progress(m, "Connecting to "+v.target.name)}
 	}
 
 	lines := v.meterLines(m, width)
@@ -422,7 +500,7 @@ func (v *topResourcesView) body(m *Model, width, height int) []string {
 	v.height = tableHeight - 1
 	lines = append(lines, m.table(columns, rows, &v.list, width, tableHeight)...)
 	if !v.procsLoaded {
-		lines = append(lines, m.styles.dim.Render("Getting the processes…"))
+		lines = append(lines, v.progress(m, "Getting the processes"))
 	}
 	return lines
 }
@@ -479,11 +557,13 @@ func (v *topResourcesView) meterLines(m *Model, width int) []string {
 	left := []string{
 		m.meter("Mem", ratio(memUsed, info.RAMTotal),
 			formatSize(memUsed)+"/"+formatSize(info.RAMTotal), half),
-		m.meter("Swp", ratio(info.SwapUsed, info.SwapTotal),
-			formatSize(info.SwapUsed)+"/"+formatSize(info.SwapTotal), half),
-		m.meter("Dsk", ratio(info.DiskUsed, info.DiskTotal),
-			formatSize(info.DiskUsed)+"/"+formatSize(info.DiskTotal), half),
 	}
+	if info.SwapTotal > 0 {
+		left = append(left, m.meter("Swp", ratio(info.SwapUsed, info.SwapTotal),
+			formatSize(info.SwapUsed)+"/"+formatSize(info.SwapTotal), half))
+	}
+	left = append(left, m.meter("Dsk", ratio(info.DiskUsed, info.DiskTotal),
+		formatSize(info.DiskUsed)+"/"+formatSize(info.DiskTotal), half))
 
 	label := m.styles.infoLabel.Render
 	value := m.styles.infoValue.Render
