@@ -233,7 +233,7 @@ func (d *driver) press(keys ...string) {
 	named := map[string]tea.KeyType{
 		keyEnter: tea.KeyEnter, keyEsc: tea.KeyEsc, "backspace": tea.KeyBackspace, "tab": tea.KeyTab,
 		"right": tea.KeyRight, "down": tea.KeyDown, "ctrl+c": tea.KeyCtrlC, "ctrl+d": tea.KeyCtrlD,
-		"ctrl+k": tea.KeyCtrlK,
+		"ctrl+k": tea.KeyCtrlK, "ctrl+r": tea.KeyCtrlR,
 	}
 	for _, key := range keys {
 		msg := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)}
@@ -290,7 +290,8 @@ func TestTopMachines(t *testing.T) {
 	d := newDriver(t)
 	screen := d.screen()
 	for _, want := range []string{"Machines[3]", "office", "work", "laptop", labMachine, "quic://10.0.0.5:18080",
-		"key as bob", "<shift-f> Port forward", "<machines>", "Version:  v-test", "Daemon:   not running"} {
+		"key as bob", "<shift-f> Port forward", "<machines>", "Version:    v-test", "Daemon:     not running",
+		"Standalone: 1"} {
 		require.Contains(t, screen, want)
 	}
 
@@ -406,7 +407,7 @@ func TestTopForwarding(t *testing.T) {
 	require.Contains(t, d.screen(), "Forward lab:9000 → 127.0.0.1:3000: address already in use")
 	require.Equal(t, []string{common.StandaloneMachineRealm(labMachine) + " forward 80:80",
 		common.StandaloneMachineRealm(labMachine) + " reverse 9000:3000"}, d.remote.forwards)
-	require.Contains(t, d.screen(), "Forwards: 1")
+	require.Contains(t, d.screen(), "Forwards:   1")
 
 	d.press("f")
 	screen = d.screen()
@@ -546,11 +547,98 @@ func TestTopResourcesAsTheyCome(t *testing.T) {
 	require.NotContains(t, screen, "Getting the processes…")
 }
 
+// The cursor stays on the process it was moved to as they're sorted again, wherever it goes.
+func TestTopResourcesFollows(t *testing.T) {
+	infos := make([]userd.ProcessInfo, 300)
+	for i := range infos {
+		infos[i] = userd.ProcessInfo{PID: int32(i + 1), Name: fmt.Sprintf("proc-%03d", i+1), User: bob,
+			Cmdline: "run", CPUPercent: 50 - float64(i)/10}
+	}
+	d := newDriver(t)
+	set := func(pid int, cpu float64) {
+		d.remote.set(func(f *fakeRemote) {
+			infos[pid-1].CPUPercent = cpu
+			f.results[common.ProcedureProcessList] = infos
+		})
+		d.wait(1500 * time.Millisecond)
+	}
+	d.remote.set(func(f *fakeRemote) {
+		f.results = resources()
+		f.results[common.ProcedureProcessList] = infos
+	})
+	d.press("G", keyEnter, "-")
+
+	set(9, 90)
+	d.press("t")
+	require.Contains(t, d.screen(), "Terminate proc-009 (9) on lab?", "the top until it's moved")
+	d.press("n", "j", "j")
+	d.press("t")
+	require.Contains(t, d.screen(), "Terminate proc-002 (2) on lab?")
+	d.press("n")
+
+	set(2, 0) // to the last row, on another page
+	d.press("t")
+	require.Contains(t, d.screen(), "Terminate proc-002 (2) on lab?")
+	d.press("n")
+	set(2, 95)
+	d.press("t")
+	require.Contains(t, d.screen(), "Terminate proc-002 (2) on lab?")
+}
+
+// Kernel threads are only listed when asked for.
+func TestTopResourcesKernelThreads(t *testing.T) {
+	d := newDriver(t)
+	d.remote.set(func(f *fakeRemote) {
+		f.results = resources()
+		f.results[common.ProcedureProcessList] = []userd.ProcessInfo{
+			{PID: 2, Name: "kthreadd"}, {PID: 9, PPID: 2, Name: "kworker"}, {PID: 10, PPID: 1, Name: "nginx", Cmdline: "nginx"}}
+	})
+	d.press("G", keyEnter)
+	screen := d.screen()
+	require.Contains(t, screen, "Resources(lab)[1]")
+	require.Contains(t, screen, "Tasks: 3")
+	require.NotContains(t, screen, "kworker")
+	d.press("K")
+	screen = d.screen()
+	require.Contains(t, screen, "Resources(lab)[3]")
+	require.Contains(t, screen, "kworker")
+}
+
+func TestTopResourcesProgress(t *testing.T) {
+	d := newDriver(t)
+	held := make(chan struct{})
+	d.remote.set(func(f *fakeRemote) {
+		f.results = resources()
+		f.hold[common.ProcedureMachineInfo] = held
+	})
+	d.press("G", keyEnter)
+	require.Contains(t, d.screen(), "Getting the resources of lab…")
+	d.wait(1200 * time.Millisecond)
+	require.Contains(t, d.screen(), "Getting the resources of lab… 1s")
+	close(held)
+	d.settle()
+	require.Contains(t, d.screen(), "Mem[")
+}
+
+func TestTopMachineStatus(t *testing.T) {
+	d := newDriver(t)
+	require.Equal(t, 3, strings.Count(d.screen(), "● "), "each is checked at the start")
+	for message, want := range map[string]string{
+		"the machine is offline":              "○ offline",
+		"timeout":                             "○ unreachable",
+		"wamp.error.authentication_failed: x": "✗ login refused",
+	} {
+		d.remote.set(func(f *fakeRemote) { f.err = errors.New(message) })
+		d.press("ctrl+r")
+		require.Equal(t, 3, strings.Count(d.screen(), want), message)
+	}
+}
+
 // Only the processes around the ones on screen are fetched, and others once scrolled to.
 func TestTopResourcesPages(t *testing.T) {
 	infos := make([]userd.ProcessInfo, 500)
 	for i := range infos {
-		infos[i] = userd.ProcessInfo{PID: int32(i + 1), Name: fmt.Sprintf("proc-%03d", i+1), User: bob}
+		infos[i] = userd.ProcessInfo{PID: int32(i + 1), Name: fmt.Sprintf("proc-%03d", i+1), User: bob, Cmdline: "run"}
 	}
 	infos[498].User = "root"
 	d := newDriver(t)

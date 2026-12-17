@@ -2,6 +2,7 @@ package top
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -139,7 +140,7 @@ func (m *Model) headerView() string {
 	}
 	info := [][2]string{
 		{"Account:", account},
-		{"Machines:", fmt.Sprint(machines)},
+		{"Managed:", fmt.Sprint(machines)},
 		{"Standalone:", fmt.Sprint(len(m.standalone))},
 		{"Forwards:", fmt.Sprint(m.runningForwards())},
 		{"Daemon:", daemon},
@@ -147,7 +148,7 @@ func (m *Model) headerView() string {
 	}
 	var infoLines []string
 	for _, row := range info {
-		infoLines = append(infoLines, m.styles.infoLabel.Render(fmt.Sprintf("%-10s", row[0]))+
+		infoLines = append(infoLines, m.styles.infoLabel.Render(fmt.Sprintf("%-12s", row[0]))+
 			m.styles.infoValue.Render(row[1]))
 	}
 	infoBlock := lipgloss.NewStyle().PaddingLeft(1).PaddingRight(4).Render(strings.Join(infoLines, "\n"))
@@ -373,6 +374,8 @@ type topColumn struct {
 	right bool // aligned right, for numbers
 	max   int  // widest it gets, or 0 for as wide as its widest cell
 	flex  bool // takes the width left over
+	// optional columns are left out while all their cells are empty.
+	optional bool
 }
 
 // topRow is one row of a table: its cells, and the style the row has when it's not the
@@ -382,9 +385,24 @@ type topRow struct {
 	style lipgloss.Style
 }
 
+// withoutEmpty leaves out the optional columns with nothing in them.
+func withoutEmpty(columns []topColumn, rows []topRow) ([]topColumn, []topRow) {
+	for i := len(columns) - 1; i >= 0; i-- {
+		if !columns[i].optional || slices.ContainsFunc(rows, func(row topRow) bool { return row.cells[i] != "" }) {
+			continue
+		}
+		columns = slices.Delete(columns, i, i+1)
+		for j := range rows {
+			rows[j].cells = slices.Delete(rows[j].cells, i, i+1)
+		}
+	}
+	return columns, rows
+}
+
 // table renders rows under their column headers in width×height, scrolled to the cursor
 // of list, which it highlights when focused.
 func (m *Model) table(columns []topColumn, rows []topRow, list *topList, width, height int) []string {
+	columns, rows = withoutEmpty(columns, rows)
 	widths := make([]int, len(columns))
 	for i, column := range columns {
 		widths[i] = ansi.StringWidth(column.title)

@@ -15,6 +15,8 @@ type ProcessPage struct {
 	Matched   int           `json:"matched"` // the processes matching the search, on any page
 	Total     int           `json:"total"`   // all the machine's processes
 	Running   int           `json:"running"` // those of Total that are running
+	// Followed is the row, out of Matched, of the process asked to follow, or -1.
+	Followed int `json:"followed"`
 }
 
 // PageProcesses is the page of infos args asks for.
@@ -25,6 +27,9 @@ func PageProcesses(infos []ProcessInfo, args common.ProcessListArgs) ProcessPage
 	for _, info := range infos {
 		if info.Status == "R" {
 			page.Running++
+		}
+		if args.HideKernel && isKernelThread(info) {
+			continue
 		}
 		if search == "" || strings.Contains(strings.ToLower(info.Name), search) ||
 			strings.Contains(strings.ToLower(info.User), search) ||
@@ -43,6 +48,10 @@ func PageProcesses(infos []ProcessInfo, args common.ProcessListArgs) ProcessPage
 		return cmp.Or(c, cmp.Compare(a.PID, b.PID))
 	})
 
+	page.Followed = slices.IndexFunc(matched, func(info ProcessInfo) bool {
+		return args.Follow != 0 && info.PID == args.Follow
+	})
+
 	start := max(0, min(args.Offset, len(matched)))
 	end := len(matched)
 	if args.Limit > 0 {
@@ -50,6 +59,13 @@ func PageProcesses(infos []ProcessInfo, args common.ProcessListArgs) ProcessPage
 	}
 	page.Processes = matched[start:end]
 	return page
+}
+
+// isKernelThread tells Linux's kernel threads: kthreadd (2) and its children, which have no
+// command line. In a container, 2 can be any process, but that has one.
+func isKernelThread(info ProcessInfo) bool {
+	const kthreadd = 2
+	return (info.PID == kthreadd || info.PPID == kthreadd) && info.Cmdline == ""
 }
 
 func compareProcesses(a, b ProcessInfo, sortBy string) int {
