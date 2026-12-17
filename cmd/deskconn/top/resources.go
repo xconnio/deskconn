@@ -1,10 +1,8 @@
 package top
 
 import (
-	"cmp"
 	"fmt"
 	"math"
-	"slices"
 	"strings"
 	"time"
 
@@ -19,11 +17,18 @@ type topProcess struct {
 	PID        int32   `json:"pid"`
 	Name       string  `json:"name"`
 	User       string  `json:"user"`
-	Status     string  `json:"status"`
 	Cmdline    string  `json:"cmdline"`
 	CPUPercent float64 `json:"cpu_percent"`
 	MemRSS     uint64  `json:"mem_rss"`
 	MemPercent float32 `json:"mem_percent"`
+}
+
+// topProcessPage is a page of the machine's processes.
+type topProcessPage struct {
+	Processes []topProcess `json:"processes"`
+	Matched   int          `json:"matched"` // those the filter lets through, on any page
+	Total     int          `json:"total"`
+	Running   int          `json:"running"`
 }
 
 // topSignalResult is what the machine reports for each process it signaled.
@@ -35,10 +40,10 @@ type topSignalResult struct {
 
 // How processes are sorted.
 const (
-	topSortCPU  = "cpu"
-	topSortMem  = "mem"
-	topSortPID  = "pid"
-	topSortName = "name"
+	topSortCPU  = common.ProcessSortCPU
+	topSortMem  = common.ProcessSortMem
+	topSortPID  = common.ProcessSortPID
+	topSortName = common.ProcessSortName
 )
 
 const (
@@ -56,7 +61,9 @@ type topResourcesView struct {
 	id     int
 
 	info        *common.MachineInfo
-	procs       []topProcess
+	page        topProcessPage
+	pageArgs    common.ProcessListArgs // what page was asked for with
+	paging      bool                   // a page is being fetched besides the updates
 	procsLoaded bool
 	procsOff    bool
 	err         error // the last update's
@@ -78,12 +85,14 @@ type topResourcesView struct {
 }
 
 type (
-	// topResourcesMsg is a call of an update coming back: the machine's info, or its
-	// processes.
+	// topResourcesMsg is a call of an update coming back: the machine's info, or a page of
+	// its processes, which is also fetched besides the updates (paging).
 	topResourcesMsg struct {
-		id    int
-		info  *common.MachineInfo
-		procs []topProcess // with info nil
+		id     int
+		info   *common.MachineInfo
+		page   topProcessPage // with info nil
+		args   common.ProcessListArgs
+		paging bool
 		// procsOff is set, with info nil, when the machine doesn't list processes: its
 		// Resource Monitor is disabled.
 		procsOff bool
@@ -134,15 +143,7 @@ func (v *topResourcesView) fetch(m *Model) tea.Cmd {
 		}
 		return topResourcesMsg{id: id, info: &info}
 	}
-	procs := func() tea.Msg {
-		procs := []topProcess{}
-		err := m.remote.Call(realm, common.ProcedureProcessList, nil, &procs)
-		if err != nil && strings.Contains(err.Error(), common.ErrNoSuchProcedure) {
-			return topResourcesMsg{id: id, procsOff: true}
-		}
-		return topResourcesMsg{id: id, procs: procs, err: err}
-	}
-	return tea.Batch(info, procs)
+	return tea.Batch(info, v.fetchProcs(m, false))
 }
 
 func (v *topResourcesView) handle(m *Model, msg tea.Msg) (tea.Cmd, bool) {
@@ -151,8 +152,15 @@ func (v *topResourcesView) handle(m *Model, msg tea.Msg) (tea.Cmd, bool) {
 		if msg.id != v.id {
 			return nil, false
 		}
-		v.pending--
+		if msg.paging {
+			v.paging = false
+		} else {
+			v.pending--
+		}
+		var cmd tea.Cmd
 		switch {
+		case msg.err != nil && msg.paging:
+			// The next update tries again, and says what's wrong.
 		case msg.err != nil:
 			if strings.Contains(strings.ToLower(msg.err.Error()), "auth") {
 				// A wrong password: asking again beats retrying it.
@@ -167,15 +175,17 @@ func (v *topResourcesView) handle(m *Model, msg tea.Msg) (tea.Cmd, bool) {
 			v.cpuHistory = pushHistory(v.cpuHistory, averageCPU(msg.info.CPUUsages))
 			v.netHistory = pushHistory(v.netHistory, networkRate(msg.info))
 		default:
-			v.procs, v.procsLoaded, v.procsOff = msg.procs, true, msg.procsOff
+			v.page, v.pageArgs, v.procsLoaded, v.procsOff = msg.page, msg.args, true, msg.procsOff
+			cmd = v.fetchShown(m)
 		}
-		if v.pending > 0 {
-			return nil, true
+		if msg.paging || v.pending > 0 {
+			return cmd, true
 		}
 		// The update is done: the next one comes after the interval.
 		v.err = v.pendingErr
 		id := v.id
-		return tea.Tick(v.interval, func(time.Time) tea.Msg { return topResourcesTickMsg{id: id} }), true
+		tick := tea.Tick(v.interval, func(time.Time) tea.Msg { return topResourcesTickMsg{id: id} })
+		return tea.Batch(cmd, tick), true
 	case topResourcesTickMsg:
 		if msg.id != v.id {
 			return nil, false
@@ -219,7 +229,7 @@ func networkRate(info *common.MachineInfo) float64 {
 }
 
 func (v *topResourcesView) title(m *Model) string {
-	return m.titled("Resources("+v.target.name+")", v.search, len(v.processes()))
+	return m.titled("Resources("+v.target.name+")", v.search, v.page.Matched)
 }
 
 func (v *topResourcesView) hints(*Model) []topHint {
@@ -231,8 +241,7 @@ func (v *topResourcesView) hints(*Model) []topHint {
 }
 
 func (v *topResourcesView) key(m *Model, key string) (tea.Cmd, bool) {
-	procs := v.processes()
-	if v.list.move(key, len(procs), v.height) {
+	if v.list.move(key, v.page.Matched, v.height) {
 		return nil, true
 	}
 	sorts := map[string]string{"C": topSortCPU, "M": topSortMem, "N": topSortName, "I": topSortPID}
@@ -263,11 +272,10 @@ func (v *topResourcesView) key(m *Model, key string) (tea.Cmd, bool) {
 	case "l":
 		return m.push(newTopLogsView(m, v.target)), true
 	case "t", "ctrl+k":
-		if len(procs) == 0 {
-			return nil, true
+		v.list.clamp(v.page.Matched)
+		if proc, ok := v.process(v.list.cursor); ok {
+			v.confirmSignal(m, proc, key == "ctrl+k")
 		}
-		v.list.clamp(len(procs))
-		v.confirmSignal(m, procs[v.list.cursor], key == "ctrl+k")
 	default:
 		return nil, false
 	}
@@ -305,42 +313,56 @@ func (v *topResourcesView) signaled(m *Model, msg topSignalMsg) tea.Cmd {
 			return m.flashErrorf("%s %s (%d): %s", signal, msg.name, result.PID, result.Error)
 		}
 	}
-	return tea.Batch(m.setFlash(fmt.Sprintf("Sent %s to %s.", signal, msg.name), false), v.fetch(m))
+	return tea.Batch(m.setFlash(fmt.Sprintf("Sent %s to %s.", signal, msg.name), false), v.fetchProcs(m, true))
 }
 
-// processes are the processes matching the filter, sorted.
-func (v *topResourcesView) processes() []topProcess {
-	search := strings.ToLower(v.search)
-	var procs []topProcess
-	for _, proc := range v.procs {
-		if search == "" || strings.Contains(strings.ToLower(proc.Name), search) ||
-			strings.Contains(strings.ToLower(proc.User), search) ||
-			strings.Contains(strings.ToLower(proc.Cmdline), search) || fmt.Sprint(proc.PID) == search {
-			procs = append(procs, proc)
-		}
+// query is which processes to list, and in what order, on any page.
+func (v *topResourcesView) query() common.ProcessListArgs {
+	return common.ProcessListArgs{Search: v.search, Sort: v.sortBy, Reverse: v.reverse}
+}
+
+// fetchProcs fetches the processes on screen and half as many on either side: all of them
+// take long on a slow connection. paging is for those needed before the next update.
+func (v *topResourcesView) fetchProcs(m *Model, paging bool) tea.Cmd {
+	v.paging = v.paging || paging
+	height := v.height
+	if height == 0 {
+		height = m.height // not drawn yet
 	}
-	compare := func(a, b topProcess) int {
-		switch v.sortBy {
-		case topSortMem:
-			return cmp.Compare(b.MemRSS, a.MemRSS)
-		case topSortPID:
-			return cmp.Compare(a.PID, b.PID)
-		case topSortName:
-			return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
-		default:
-			return cmp.Compare(b.CPUPercent, a.CPUPercent)
+	args := v.query()
+	args.Offset, args.Limit = max(0, v.list.offset-height/2), 2*height
+	id, realm := v.id, v.target.realm
+	return func() tea.Msg {
+		msg := topResourcesMsg{id: id, args: args, paging: paging}
+		msg.err = m.remote.Call(realm, common.ProcedureProcessList, args, &msg.page)
+		if msg.err != nil && strings.Contains(msg.err.Error(), common.ErrNoSuchProcedure) {
+			msg.procsOff, msg.err = true, nil
 		}
+		return msg
 	}
-	slices.SortStableFunc(procs, func(a, b topProcess) int {
-		if c := compare(a, b); c != 0 {
-			if v.reverse {
-				return -c
-			}
-			return c
-		}
-		return cmp.Compare(a.PID, b.PID)
-	})
-	return procs
+}
+
+// fetchShown fetches the processes on screen if the page there is doesn't have them.
+func (v *topResourcesView) fetchShown(m *Model) tea.Cmd {
+	if v.paging || v.procsOff || !v.procsLoaded {
+		return nil
+	}
+	start, end := v.list.window(v.page.Matched, v.height)
+	query := v.query()
+	query.Offset, query.Limit = v.pageArgs.Offset, v.pageArgs.Limit
+	if v.pageArgs == query && start >= query.Offset && end <= query.Offset+len(v.page.Processes) {
+		return nil
+	}
+	return v.fetchProcs(m, true)
+}
+
+// process is the one in row i, if the page has it.
+func (v *topResourcesView) process(i int) (topProcess, bool) {
+	i -= v.pageArgs.Offset
+	if i < 0 || i >= len(v.page.Processes) {
+		return topProcess{}, false
+	}
+	return v.page.Processes[i], true
 }
 
 func (v *topResourcesView) body(m *Model, width, height int) []string {
@@ -373,9 +395,13 @@ func (v *topResourcesView) body(m *Model, width, height int) []string {
 		{title: v.sortTitle("RES", topSortMem), right: true}, {title: v.sortTitle("NAME", topSortName), max: 24},
 		{title: "COMMAND", flex: true},
 	}
-	procs := v.processes()
-	rows := make([]topRow, 0, len(procs))
-	for _, proc := range procs {
+	rows := make([]topRow, 0, v.page.Matched)
+	for i := range v.page.Matched {
+		proc, ok := v.process(i)
+		if !ok {
+			rows = append(rows, topRow{style: m.styles.dim, cells: []string{"…", "", "", "", "", "", ""}})
+			continue
+		}
 		style := m.styles.text
 		switch {
 		case proc.CPUPercent >= 50:
@@ -461,15 +487,10 @@ func (v *topResourcesView) meterLines(m *Model, width int) []string {
 
 	label := m.styles.infoLabel.Render
 	value := m.styles.infoValue.Render
-	running := 0
-	for _, proc := range v.procs {
-		if proc.Status == "R" || strings.HasPrefix(strings.ToLower(proc.Status), "running") {
-			running++
-		}
-	}
 	sparkWidth := max(0, min(topHistory, half-30))
 	right := []string{
-		label("Tasks: ") + value(fmt.Sprint(len(v.procs))) + m.styles.dim.Render(fmt.Sprintf(", %d running", running)),
+		label("Tasks: ") + value(fmt.Sprint(v.page.Total)) +
+			m.styles.dim.Render(fmt.Sprintf(", %d running", v.page.Running)),
 		label("CPU:   ") + value(fmt.Sprintf("%5.1f%%", averageCPU(info.CPUUsages))) + " " +
 			m.styles.good.Render(sparkline(v.cpuHistory, 100, sparkWidth)),
 		label("Net:   ") + value(fmt.Sprintf("%6s/s", formatSize(uint64(networkRate(info))))) + " " +
