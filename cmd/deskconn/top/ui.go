@@ -98,10 +98,11 @@ func newTopStyles() topStyles {
 }
 
 // topLogo is "deskconn", drawn in the header's corner like k9s's.
-const topLogo = `    _        _
- __| |___ __| |__ __ ___ _ _  _ _
-/ _` + "`" + ` / -_|_-< / // _/ _ \ ' \| ' \
-\__,_\___/__/_\_\\__\___/_||_|_||_|`
+const topLogo = `     _           _
+  __| | ___  ___| | _____ ___  _ __  _ __
+ / _` + "`" + ` |/ _ \/ __| |/ / __/ _ \| '_ \| '_ \
+| (_| |  __/\__ \   < (_| (_) | | | | | | |
+ \__,_|\___||___/_|\_\___\___/|_| |_|_| |_|`
 
 // topHeaderHeight is the header's lines: the info, the key hints and the logo side by side.
 const topHeaderHeight = 6
