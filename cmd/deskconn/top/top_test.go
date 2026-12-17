@@ -634,6 +634,23 @@ func TestTopMachineStatus(t *testing.T) {
 	}
 }
 
+// The machines' columns spread over the screen's width, up to a point.
+func TestTopMachinesWidth(t *testing.T) {
+	d := newDriver(t)
+	end := func(width int) int {
+		d.m.Update(tea.WindowSizeMsg{Width: width, Height: height})
+		for line := range strings.SplitSeq(ansi.Strip(d.m.View()), "\n") {
+			require.LessOrEqual(t, ansi.StringWidth(line), width)
+			if before, _, ok := strings.Cut(line, "LOGIN"); ok {
+				return ansi.StringWidth(before)
+			}
+		}
+		return 0
+	}
+	require.Greater(t, end(200), 160)
+	require.Equal(t, end(400), end(500))
+}
+
 // Only the processes around the ones on screen are fetched, and others once scrolled to.
 func TestTopResourcesPages(t *testing.T) {
 	infos := make([]userd.ProcessInfo, 500)
