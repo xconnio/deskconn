@@ -207,7 +207,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 		return m, nil
 	case tea.KeyMsg:
-		return m, m.updateKeys(msg)
+		cmd := m.updateKeys(msg)
+		if view, ok := m.top().(*topResourcesView); ok {
+			// It may have scrolled, or changed the filter or the order.
+			cmd = tea.Batch(cmd, view.fetchShown(m))
+		}
+		return m, cmd
 	case topFlashExpiredMsg:
 		if int(msg) == m.flashID {
 			m.flash = ""

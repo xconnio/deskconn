@@ -127,9 +127,10 @@ func TestEncryptedProcedures(t *testing.T) {
 		return result
 	}
 
-	var procs []map[string]any
-	require.NoError(t, json.Unmarshal(call(common.ProcedureProcessList, nil), &procs))
-	require.NotEmpty(t, procs)
+	var procs userd.ProcessPage
+	require.NoError(t, json.Unmarshal(call(common.ProcedureProcessList, common.ProcessListArgs{Limit: 1}), &procs))
+	require.Len(t, procs.Processes, 1)
+	require.Greater(t, procs.Total, 1)
 
 	var apps []any
 	require.NoError(t, json.Unmarshal(call(common.ProcedureAppList, nil), &apps))

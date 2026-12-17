@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"regexp"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"github.com/xconnio/deskconn/cmd/deskconn/top"
 	"github.com/xconnio/deskconn/internal/common"
 	"github.com/xconnio/deskconn/internal/deskconn"
+	"github.com/xconnio/deskconn/internal/userd"
 )
 
 const (
@@ -77,7 +79,15 @@ func (f *fakeRemote) Call(_, procedure string, args, result any) error {
 	if err := f.errs[procedure]; err != nil {
 		return err
 	}
-	data, err := json.Marshal(f.results[procedure])
+	returned := f.results[procedure]
+	if infos, ok := returned.([]userd.ProcessInfo); ok {
+		var page common.ProcessListArgs
+		if err := json.Unmarshal(encoded, &page); err != nil {
+			return err
+		}
+		returned = userd.PageProcesses(infos, page)
+	}
+	data, err := json.Marshal(returned)
 	if err != nil {
 		return err
 	}
@@ -439,16 +449,6 @@ func TestTopQuitWithForwards(t *testing.T) {
 		"quitting stops them")
 }
 
-// process is a process as a machine's process list has it.
-type process struct {
-	PID        int     `json:"pid"`
-	Name       string  `json:"name"`
-	User       string  `json:"user"`
-	Cmdline    string  `json:"cmdline"`
-	CPUPercent float64 `json:"cpu_percent"`
-	MemRSS     uint64  `json:"mem_rss"`
-}
-
 // resources are a machine's resources and processes, as it reports them.
 func resources() map[string]any {
 	return map[string]any{
@@ -457,7 +457,7 @@ func resources() map[string]any {
 			RAMTotal: 16 << 30, RAMAvailable: 6 << 30, SwapTotal: 2 << 30, DiskTotal: 100 << 30, DiskUsed: 40 << 30,
 			Battery: &common.BatteryInfo{Percentage: 80, Status: "Charging"},
 		},
-		common.ProcedureProcessList: []process{
+		common.ProcedureProcessList: []userd.ProcessInfo{
 			{PID: 30, Name: "zsh", User: bob, CPUPercent: 1, MemRSS: 10 << 20},
 			{PID: 10, Name: "firefox", User: bob, CPUPercent: 60, MemRSS: 900 << 20, Cmdline: "/usr/bin/firefox"},
 			{PID: 20, Name: "Xorg", User: "root", CPUPercent: 5, MemRSS: 2 << 30},
@@ -544,6 +544,65 @@ func TestTopResourcesAsTheyCome(t *testing.T) {
 	screen = d.screen()
 	require.Contains(t, screen, "firefox")
 	require.NotContains(t, screen, "Getting the processes…")
+}
+
+// Only the processes around the ones on screen are fetched, and others once scrolled to.
+func TestTopResourcesPages(t *testing.T) {
+	infos := make([]userd.ProcessInfo, 500)
+	for i := range infos {
+		infos[i] = userd.ProcessInfo{PID: int32(i + 1), Name: fmt.Sprintf("proc-%03d", i+1), User: bob}
+	}
+	infos[498].User = "root"
+	d := newDriver(t)
+	d.remote.set(func(f *fakeRemote) {
+		f.results = resources()
+		f.results[common.ProcedureProcessList] = infos
+	})
+	d.press("G", keyEnter)
+	screen := d.screen()
+	require.Contains(t, screen, "Resources(lab)[500]", "counts the ones not fetched")
+	require.Contains(t, screen, "Tasks: 500")
+	require.Contains(t, screen, "proc-001")
+
+	// Scrolling to the end shows where it is at once, and the processes when they come.
+	held := make(chan struct{})
+	d.remote.set(func(f *fakeRemote) { f.hold[common.ProcedureProcessList] = held })
+	d.press("G")
+	screen = d.screen()
+	require.NotContains(t, screen, "proc-")
+	require.Contains(t, screen, "…")
+	d.press("t")
+	require.NotContains(t, d.screen(), "Terminate …", "nothing to signal yet")
+	d.remote.set(func(f *fakeRemote) { delete(f.hold, common.ProcedureProcessList) })
+	close(held)
+	d.settle()
+	require.Contains(t, d.screen(), "proc-500")
+	d.press("t")
+	require.Contains(t, d.screen(), "Terminate proc-500 (500) on lab?")
+	d.press("n")
+
+	// Every row scrolled through is there.
+	for range 60 {
+		d.press("k")
+	}
+	screen = d.screen()
+	require.Contains(t, screen, "proc-440")
+	require.NotContains(t, screen, "│ … ")
+
+	// The filter and the order are over all processes, not only the fetched ones.
+	d.press("/", "r", "o", "o", "t", keyEnter)
+	screen = d.screen()
+	require.Contains(t, screen, "Resources(lab)(/root)[1]")
+	require.Contains(t, screen, "proc-499")
+	d.press(keyEsc, "I", "I")
+	require.Contains(t, d.screen(), "proc-500")
+
+	for _, call := range d.remote.callsOf(common.ProcedureProcessList) {
+		var args common.ProcessListArgs
+		require.NoError(t, json.Unmarshal([]byte(call), &args))
+		require.Positive(t, args.Limit)
+		require.LessOrEqual(t, args.Limit, 2*height)
+	}
 }
 
 // A machine whose Resource Monitor is off still shows its resources, and says why there are

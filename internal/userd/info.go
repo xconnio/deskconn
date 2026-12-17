@@ -31,11 +31,16 @@ func (d *Deskconn) handleProcessList(_ context.Context, inv *xconn.Invocation) *
 		return errResult
 	}
 
+	var args common.ProcessListArgs
+	if errResult = decryptArgs(enc, inv, &args); errResult != nil {
+		return errResult
+	}
+
 	infos, err := d.processes.List()
 	if err != nil {
 		return xconn.NewResultError(common.ErrOperationFailed, err.Error())
 	}
-	return encryptResult(enc, infos)
+	return encryptResult(enc, PageProcesses(infos, args))
 }
 
 // processSignalArgs is ProcedureProcessSignal's argument.
