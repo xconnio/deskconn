@@ -53,6 +53,8 @@ type ShareAdd struct {
 	// NotAfter is when the share ends: the machine forgets it then, secret and all, without
 	// waiting to hear from the share service.
 	NotAfter time.Time `json:"not_after,omitzero"`
+	// Visible are the keys of a secret's KEY=value lines whose values aren't hidden at first.
+	Visible []string `json:"visible,omitempty"`
 }
 
 // ShareAdded is the machine's answer to ShareAdd: what it will serve. Size is -1 for a folder
@@ -106,4 +108,6 @@ type ShareContent struct {
 	Name        string `json:"name"`
 	Size        int64  `json:"size"`
 	Secret      string `json:"secret,omitempty"`
+	// Visible is ShareAdd's: the share site hides every other value until asked.
+	Visible []string `json:"visible,omitempty"`
 }

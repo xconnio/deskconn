@@ -485,7 +485,8 @@ func TestNamedShareSignatures(t *testing.T) {
 func TestNamedShareServerSignature(t *testing.T) {
 	r := newRig(t)
 	id := newShareID(t)
-	_, err := r.add(common.ShareAdd{ID: id, ContentType: common.ShareContentTypeSecret, Secret: "hunter2"})
+	_, err := r.add(common.ShareAdd{ID: id, ContentType: common.ShareContentTypeSecret, Secret: "hunter2",
+		Visible: []string{"A"}})
 	require.NoError(t, err)
 	_, recipientKey, err := ed25519.GenerateKey(nil)
 	require.NoError(t, err)
@@ -499,7 +500,8 @@ func TestNamedShareServerSignature(t *testing.T) {
 	require.True(t, ed25519.Verify(r.machineKey.Public().(ed25519.PublicKey),
 		share.ServerSigned(id, clientPublic, opened.reply.PublicKey), opened.reply.Signature))
 	secret := common.ShareContentTypeSecret
-	require.Equal(t, common.ShareContent{ContentType: secret, Name: secret, Size: 7, Secret: "hunter2"}, opened.content)
+	require.Equal(t, common.ShareContent{ContentType: secret, Name: secret, Size: 7, Secret: "hunter2",
+		Visible: []string{"A"}}, opened.content)
 }
 
 func TestFolderShare(t *testing.T) {

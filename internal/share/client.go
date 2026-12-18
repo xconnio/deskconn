@@ -15,6 +15,8 @@ type Options struct {
 	MaxDownloads int
 	NotBefore    time.Time
 	NotAfter     time.Time
+	// Visible are the keys of a secret's KEY=value lines shown at once, not hidden until asked.
+	Visible []string
 }
 
 // Shared is a share just made, and the link to pass on. Size is -1 for a folder too big to add up.
@@ -73,7 +75,7 @@ func NewRequest(path, secret string, options Options, now time.Time) (*Request, 
 	r := &Request{options: options, rawID: rawID,
 		Add: common.ShareAdd{ID: ID(rawID), Path: path, Secret: secret, NotAfter: options.NotAfter}}
 	if secret != "" {
-		r.Add.ContentType = common.ShareContentTypeSecret
+		r.Add.ContentType, r.Add.Visible = common.ShareContentTypeSecret, options.Visible
 	}
 	if len(options.Recipients) == 0 {
 		if r.linkSecret, err = NewSecret(); err != nil {

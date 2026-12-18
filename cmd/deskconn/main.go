@@ -33,6 +33,8 @@ func main() {
 	setLogFormat()
 	deskconn.SetCloud(accountServiceCloud())
 
+	// An argument starting with @ is itself, not a file of arguments: a secret or message may start so.
+	kingpin.EnableFileExpansion = false
 	app := kingpin.New("desk", "Control your machines remotely.")
 	configureHelp(app)
 	keygenCmd := app.Command("keygen", "Generate a key pair for logging in to standalone machines")

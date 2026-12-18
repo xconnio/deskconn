@@ -154,6 +154,7 @@ func (s *Store) Serve(stream net.Conn, session uint64, authid string, host Host)
 	// A folder is browsed with list requests, not sent as a whole.
 	content := common.ShareContent{
 		ContentType: record.ContentType, Name: record.Name, Size: max(record.Size, 0), Secret: record.Secret,
+		Visible: record.Visible,
 	}
 	if record.ContentType != common.ShareContentTypeSecret {
 		// Not not_authorized: the downloader would be told the share isn't for them.
