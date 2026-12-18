@@ -127,6 +127,9 @@ To share, pass the link `desk share` prints:
 desk share ~/report.pdf                         # anyone with the link, for 7 days
 desk share laptop:photos --for a@example.com    # only that user, once signed in
 echo "db-pass" | desk share --secret            # revealed once
+desk share --secret DB_USER=app DB_PASS=db-pass # key-value pairs, in one link
+desk share --secret A=1 B=2 --hide B            # B is dots on the page until shown
+desk share --secret --hide-all < .env           # all hidden, and out of the shell history
 desk share --list                               # --all adds expired, used up and revoked ones
 desk share --revoke <id>
 ```
