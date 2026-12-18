@@ -50,10 +50,13 @@ realms:
       # A password sign-in: may only exchange an emailed code for a key.
       'user:cra':
         - {uri: io.xconn.iam.account.login, allow: [call]}
-      # The share site's key (iam.key_roles): looks up shares, and renews or removes itself.
+      # The share site's key (iam.key_roles): looks up shares, lists and revokes the account's own,
+      # and renews or removes itself.
       'user:share':
         - {uri: com.deskconn.share.info, match: exact, allow: [call]}
         - {uri: com.deskconn.share.received, match: exact, allow: [call]}
+        - {uri: com.deskconn.share.list, match: exact, allow: [call]}
+        - {uri: com.deskconn.share.revoke, match: exact, allow: [call]}
         - {uri: io.xconn.iam.principal.rotate, match: exact, allow: [call]}
         - {uri: io.xconn.iam.principal.delete, match: exact, allow: [call]}
       # The files site's key (iam.key_roles): reads who it is and the account's machines, and
