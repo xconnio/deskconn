@@ -13,13 +13,18 @@ import (
 	"github.com/xconnio/deskconn/internal/deskconn"
 )
 
-// topStatusInterval is how often the machines listed are checked.
-const topStatusInterval = 30 * time.Second
+const (
+	// topStatusInterval is how often the connected machines listed are checked.
+	topStatusInterval = 5 * time.Second
+	// topOfflineInterval is how often the others are, which takes connecting to them.
+	topOfflineInterval = 30 * time.Second
+)
 
 // topStatus is whether a machine answered when last checked.
 type topStatus struct {
 	checking bool // a check is under way
 	checked  bool
+	at       time.Time // when it was checked
 	rtt      time.Duration
 	err      error
 }
@@ -38,21 +43,26 @@ func topStatusTick() tea.Cmd {
 }
 
 // checkMachines pings every machine, which also has the daemon connect to it, so that
-// opening it doesn't have to.
-func (m *Model) checkMachines() tea.Cmd {
+// opening it doesn't have to. Unless all is set, those not connected are only checked now
+// and then.
+func (m *Model) checkMachines(all bool) tea.Cmd {
 	var cmds []tea.Cmd
 	for _, entry := range (&topMachinesView{}).entries(m) {
 		realm := entry.target().realm
 		status := m.status[realm]
-		if status.checking {
+		_, connected := m.connected[realm]
+		if status.checking || !all && !connected && time.Since(status.at) < topOfflineInterval {
 			continue
 		}
+		up := status.up()
 		status.checking = true
 		m.status[realm] = status
 		cmds = append(cmds, func() tea.Msg {
 			// The first ping may have to connect: the second is the round trip.
-			if err := m.remote.Ping(realm); err != nil {
-				return topStatusMsg{realm: realm, err: err}
+			if !up {
+				if err := m.remote.Ping(realm); err != nil {
+					return topStatusMsg{realm: realm, err: err}
+				}
 			}
 			start := time.Now()
 			err := m.remote.Ping(realm)
@@ -69,7 +79,7 @@ func (m *Model) setStatus(msg topStatusMsg) tea.Cmd {
 		return nil
 	}
 	connected := m.status[msg.realm].up()
-	m.status[msg.realm] = topStatus{checked: true, rtt: msg.rtt, err: msg.err}
+	m.status[msg.realm] = topStatus{checked: true, at: time.Now(), rtt: msg.rtt, err: msg.err}
 	if connected == (msg.err == nil) {
 		return nil
 	}

@@ -144,19 +144,25 @@ func (v *topMachinesView) body(m *Model, width, height int) []string {
 	}
 	rows := make([]topRow, 0, len(entries))
 	for _, entry := range entries {
-		status := m.status[entry.target().realm]
+		realm := entry.target().realm
+		status := m.status[realm]
 		style := m.statusStyle(status)
+		since, address := "", "via the cloud"
+		if status.err == nil { // the daemon takes longer to notice a lost connection
+			since = deskconn.ConnectedSince(m.connected, realm)
+			if m.direct[realm] {
+				address = "WebRTC"
+			}
+		}
 		if standalone := entry.standalone; standalone != nil {
-			since := deskconn.ConnectedSince(m.connected, common.StandaloneMachineRealm(standalone.Name))
 			rows = append(rows, topRow{style: style, cells: []string{
 				standalone.Name, status.cell(), "standalone", "", "", standalone.URL, standaloneLogin(*standalone), since,
 			}})
 			continue
 		}
 		machine := entry.machine
-		since := deskconn.ConnectedSince(m.connected, machine.Realm)
 		rows = append(rows, topRow{style: style, cells: []string{
-			machine.Name, status.cell(), "managed", machine.Alias, deskconn.ShortID(machine.Authid), "via the cloud",
+			machine.Name, status.cell(), "managed", machine.Alias, deskconn.ShortID(machine.Authid), address,
 			"account", since,
 		}})
 	}

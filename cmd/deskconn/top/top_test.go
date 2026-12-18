@@ -520,7 +520,7 @@ func TestTopResources(t *testing.T) {
 	d.remote.set(func(f *fakeRemote) { f.err = errors.New("connection lost") })
 	d.wait(2500 * time.Millisecond)
 	screen = d.screen()
-	require.Contains(t, screen, "Lost lab: connection lost. Retrying…")
+	require.Regexp(t, `Lost lab, last updated \d\d:\d\d:\d\d: connection lost\. Retrying…`, screen)
 	require.Contains(t, screen, "Xorg", "keeping what it had")
 
 	d.press(keyEsc, keyEsc)
@@ -708,6 +708,31 @@ func TestTopResourcesPages(t *testing.T) {
 		require.Positive(t, args.Limit)
 		require.LessOrEqual(t, args.Limit, 2*height)
 	}
+}
+
+// A machine whose deskconn lists its processes another way says so, rather than never listing them.
+func TestTopResourcesOlderMachine(t *testing.T) {
+	d := newDriver(t)
+	d.remote.set(func(f *fakeRemote) {
+		f.results = resources()
+		f.results[common.ProcedureProcessList] = []string{}
+	})
+	d.press("G", keyEnter)
+	screen := d.screen()
+	require.Contains(t, screen, "No processes: lab runs an older deskconn. Update it to see them.")
+	require.NotContains(t, screen, "Lost lab")
+	require.NotContains(t, screen, "Getting the processes")
+}
+
+// A machine lost while its resources are shown is lost in the list too, without a check of it.
+func TestTopLostInList(t *testing.T) {
+	d := newDriver(t)
+	d.remote.set(func(f *fakeRemote) { f.results = resources() })
+	d.press("G", keyEnter, "-")
+	d.remote.set(func(f *fakeRemote) { f.err = errors.New("connection lost") })
+	d.wait(1500 * time.Millisecond)
+	d.press(keyEsc)
+	require.Equal(t, 1, strings.Count(d.screen(), "○ unreachable"))
 }
 
 // A machine whose Resource Monitor is off still shows its resources, and says why there are

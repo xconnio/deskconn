@@ -52,6 +52,7 @@ type Model struct {
 	machines   []common.Machine
 	standalone []common.StandaloneMachine
 	connected  map[string]any       // the daemon's connected machines, by realm
+	direct     map[string]bool      // those connected over WebRTC, by realm
 	status     map[string]topStatus // by realm
 	daemonUp   bool
 	loggedIn   bool
@@ -114,7 +115,7 @@ func (m *Model) Close() {
 }
 
 func (m *Model) Init() tea.Cmd {
-	cmds := []tea.Cmd{m.fetchConnected(), m.checkMachines(), topStatusTick()}
+	cmds := []tea.Cmd{m.fetchConnected(), m.checkMachines(true), topStatusTick()}
 	// No cached machines yet: fetch them, as desk ls would.
 	if len(m.machines) == 0 && m.loggedIn {
 		cmds = append(cmds, m.refresh())
@@ -129,6 +130,7 @@ type (
 	}
 	topConnectedMsg struct {
 		connected map[string]any
+		direct    map[string]bool
 		daemonUp  bool
 	}
 	topFlashExpiredMsg int
@@ -230,17 +232,17 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.machines = msg.machines
 		return m, tea.Batch(m.setFlash(fmt.Sprintf("Fetched %d machine(s).", len(msg.machines)), false),
-			m.checkMachines())
+			m.checkMachines(true))
 	case topStatusMsg:
 		return m, m.setStatus(msg)
 	case topStatusTickMsg:
 		cmd := topStatusTick()
 		if len(m.views) == 1 { // only while they're listed
-			cmd = tea.Batch(cmd, m.checkMachines())
+			cmd = tea.Batch(cmd, m.fetchConnected(), m.checkMachines(false))
 		}
 		return m, cmd
 	case topConnectedMsg:
-		m.connected, m.daemonUp = msg.connected, msg.daemonUp
+		m.connected, m.direct, m.daemonUp = msg.connected, msg.direct, msg.daemonUp
 		return m, nil
 	case topShellDoneMsg:
 		var cmd tea.Cmd
@@ -323,7 +325,7 @@ func (m *Model) updateKey(msg tea.KeyMsg) tea.Cmd {
 			m.prompt = &topPrompt{text: view.filter()}
 		}
 	case "ctrl+r":
-		return tea.Batch(m.refresh(), m.fetchConnected(), m.checkMachines())
+		return tea.Batch(m.refresh(), m.fetchConnected(), m.checkMachines(true))
 	}
 	return nil
 }

@@ -1,6 +1,8 @@
 package top
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -68,8 +70,9 @@ type topResourcesView struct {
 	pageArgs    common.ProcessListArgs // what page was asked for with
 	paging      bool                   // a page is being fetched besides the updates
 	procsLoaded bool
-	procsOff    bool
-	err         error // the last update's
+	procsOff    string
+	err         error     // the last update's
+	updated     time.Time // when info came
 
 	// pending is how many calls of the update under way are still to come back, and
 	// pendingErr the first of them that failed.
@@ -103,9 +106,8 @@ type (
 		page   topProcessPage // with info nil
 		args   common.ProcessListArgs
 		paging bool
-		// procsOff is set, with info nil, when the machine doesn't list processes: its
-		// Resource Monitor is disabled.
-		procsOff bool
+		// procsOff is why the machine doesn't list processes, if it doesn't, with info nil.
+		procsOff string
 		err      error
 	}
 	topResourcesTickMsg struct{ id int }
@@ -200,8 +202,10 @@ func (v *topResourcesView) handle(m *Model, msg tea.Msg) (tea.Cmd, bool) {
 			if v.pendingErr == nil {
 				v.pendingErr = msg.err
 			}
+			v.err = msg.err // now, not once the other call fails too
+			cmd = m.setStatus(topStatusMsg{realm: v.target.realm, err: msg.err})
 		case msg.info != nil:
-			v.info = msg.info
+			v.info, v.updated = msg.info, time.Now()
 			v.cpuHistory = pushHistory(v.cpuHistory, averageCPU(msg.info.CPUUsages))
 			v.netHistory = pushHistory(v.netHistory, networkRate(msg.info))
 		default:
@@ -406,12 +410,17 @@ func (v *topResourcesView) fetchProcs(m *Model, paging bool) tea.Cmd {
 	}
 	args := v.query()
 	args.Offset, args.Limit, args.Follow = max(0, v.list.offset-height/2), 2*height, v.follow
-	id, realm := v.id, v.target.realm
+	id, realm, name := v.id, v.target.realm, v.target.name
 	return func() tea.Msg {
 		msg := topResourcesMsg{id: id, args: args, paging: paging}
 		msg.err = m.remote.Call(realm, common.ProcedureProcessList, args, &msg.page)
-		if msg.err != nil && strings.Contains(msg.err.Error(), common.ErrNoSuchProcedure) {
-			msg.procsOff, msg.err = true, nil
+		var mismatch *json.UnmarshalTypeError
+		switch {
+		case errors.As(msg.err, &mismatch):
+			msg.procsOff, msg.err = fmt.Sprintf("No processes: %s runs an older deskconn. Update it to see them.", name), nil
+		case msg.err != nil && strings.Contains(msg.err.Error(), common.ErrNoSuchProcedure):
+			msg.procsOff, msg.err = fmt.Sprintf("No processes: Resource Monitor is disabled on %s "+
+				"(desk app enable %s resource-monitor).", name, name), nil
 		}
 		return msg
 	}
@@ -419,7 +428,7 @@ func (v *topResourcesView) fetchProcs(m *Model, paging bool) tea.Cmd {
 
 // fetchShown fetches the processes on screen if the page there is doesn't have them.
 func (v *topResourcesView) fetchShown(m *Model) tea.Cmd {
-	if v.paging || v.procsOff || !v.procsLoaded {
+	if v.paging || v.procsOff != "" || !v.procsLoaded {
 		return nil
 	}
 	start, end := v.list.window(v.page.Matched, v.height)
@@ -457,14 +466,14 @@ func (v *topResourcesView) body(m *Model, width, height int) []string {
 
 	lines := v.meterLines(m, width)
 	if v.err != nil {
-		lines = append(lines, m.styles.bad.Render(fit(fmt.Sprintf("Lost %s: %v. Retrying…", v.target.name, v.err), width)))
+		lines = append(lines, m.styles.bad.Render(fit(fmt.Sprintf("Lost %s, last updated %s: %v. Retrying…",
+			v.target.name, v.updated.Format(time.TimeOnly), v.err), width)))
 	} else {
 		lines = append(lines, "")
 	}
 
-	if v.procsOff {
-		return append(lines, m.styles.dim.Render(fit(fmt.Sprintf("No processes: Resource Monitor is disabled on %s "+
-			"(desk app enable %s resource-monitor).", v.target.name, v.target.name), width)))
+	if v.procsOff != "" {
+		return append(lines, m.styles.dim.Render(fit(v.procsOff, width)))
 	}
 
 	columns := []topColumn{
@@ -499,7 +508,7 @@ func (v *topResourcesView) body(m *Model, width, height int) []string {
 	tableHeight := max(2, height-len(lines))
 	v.height = tableHeight - 1
 	lines = append(lines, m.table(columns, rows, &v.list, width, tableHeight)...)
-	if !v.procsLoaded {
+	if !v.procsLoaded && v.err == nil {
 		lines = append(lines, v.progress(m, "Getting the processes"))
 	}
 	return lines
