@@ -140,6 +140,23 @@ func (c *ClientSessions) MachineSessions() map[string]int64 {
 	return result
 }
 
+// DirectMachines are the realms of the machines whose connection is a direct WebRTC one.
+func (c *ClientSessions) DirectMachines() []string {
+	c.Lock()
+	sessions := make(map[string]*xconn.Session, len(c.sessions))
+	for realm, session := range c.sessions {
+		sessions[realm] = session.session
+	}
+	c.Unlock()
+	direct := []string{}
+	for realm, session := range sessions {
+		if session.Path() == xconn.PathDirect {
+			direct = append(direct, realm)
+		}
+	}
+	return direct
+}
+
 func (c *ClientSessions) DeleteMachineSession(realm string) {
 	c.Lock()
 	session, ok := c.sessions[realm]

@@ -48,7 +48,13 @@ func (m *Model) fetchConnected() tea.Cmd {
 			return topConnectedMsg{daemonUp: true}
 		}
 		connected, _ := resp.Args[0].(map[string]any)
-		return topConnectedMsg{connected: connected, daemonUp: true}
+		direct := map[string]bool{}
+		if realms, err := resp.ArgList(1); err == nil {
+			for _, realm := range realms {
+				direct[realm.StringOr("")] = true
+			}
+		}
+		return topConnectedMsg{connected: connected, direct: direct, daemonUp: true}
 	}
 }
 
@@ -128,6 +134,9 @@ const (
 	// topConnectTimeout bounds a call through the daemon, which may have to connect to the
 	// machine first.
 	topConnectTimeout = 15 * time.Second
+	// topCallTimeout bounds a call to a machine the daemon is connected to, waiting for the
+	// calls before it included, so that a lost connection shows soon.
+	topCallTimeout = 5 * time.Second
 	// topDaemonTimeout bounds connecting to the local daemon.
 	topDaemonTimeout = 2 * time.Second
 )
@@ -163,10 +172,14 @@ func (s *topSessions) proxy(daemon *xconn.Session, realm, procedure string, args
 	ready := s.ready[realm]
 	s.mu.Unlock()
 
+	timeout := topCallTimeout
+	if !ready {
+		timeout = topConnectTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
 	proxying.Lock()
 	defer proxying.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), topConnectTimeout)
-	defer cancel()
 	if !ready {
 		if err := daemon.Call(common.ProcedureConnect).Args(realm).SendContext(ctx).Err; err != nil {
 			return nil, err
@@ -178,6 +191,9 @@ func (s *topSessions) proxy(daemon *xconn.Session, realm, procedure string, args
 	defer s.mu.Unlock()
 	// After a failure, have it connect again first, in case it lost the connection.
 	s.ready[realm] = resp.Err == nil
+	if resp.Err != nil && ctx.Err() != nil {
+		return nil, fmt.Errorf("no answer in %s", timeout)
+	}
 	return resp, resp.Err
 }
 

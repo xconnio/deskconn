@@ -436,7 +436,7 @@ func registerLocalProcedures(session *xconn.Session, deskconnApis *userd.Deskcon
 			return xconn.NewResult()
 		},
 		common.ProcedureConnectedMachines: func(_ context.Context, _ *xconn.Invocation) *xconn.Result {
-			return xconn.NewResult(clientSessions.MachineSessions())
+			return xconn.NewResult(clientSessions.MachineSessions(), clientSessions.DirectMachines())
 		},
 		common.ProcedureFeaturesList: func(_ context.Context, _ *xconn.Invocation) *xconn.Result {
 			return featuresResult(deskconnApis)

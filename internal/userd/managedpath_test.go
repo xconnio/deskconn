@@ -103,6 +103,7 @@ func TestMachineSessionFollowsTheDirectPath(t *testing.T) {
 	direct, err := sessions.DirectPath(ctx, cloudMachineRealm, cloud.cfgDirectory)
 	require.NoError(t, err)
 	require.False(t, direct)
+	require.Empty(t, sessions.DirectMachines())
 
 	stopDirect := cloud.machineDirect(ctx)
 	require.Eventually(t, func() bool { return session.Path() == xconn.PathDirect }, 30*time.Second,
@@ -112,6 +113,7 @@ func TestMachineSessionFollowsTheDirectPath(t *testing.T) {
 	direct, err = sessions.DirectPath(ctx, cloudMachineRealm, cloud.cfgDirectory)
 	require.NoError(t, err)
 	require.True(t, direct, "what the CLI asks the daemon")
+	require.Equal(t, []string{cloudMachineRealm}, sessions.DirectMachines())
 
 	stopDirect()
 	require.Eventually(t, func() bool { return session.Path() == xconn.PathRouted }, 10*time.Second,
