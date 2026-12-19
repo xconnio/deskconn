@@ -19,6 +19,11 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version-file: 'go.mod'
+          # The SDK version is set in these files, and Go's build cache misses a changed SDK.
+          cache-dependency-path: |
+            go.sum
+            Makefile
+            ci/prepare-release-sdk.sh
           cache: true
       - run: go version
 
@@ -70,6 +75,11 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+          # The SDK version is set in these files, and Go's build cache misses a changed SDK.
+          cache-dependency-path: |
+            go.sum
+            Makefile
+            ci/prepare-release-sdk.sh
       - uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW64
@@ -100,6 +110,11 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+          # The SDK version is set in these files, and Go's build cache misses a changed SDK.
+          cache-dependency-path: |
+            go.sum
+            Makefile
+            ci/prepare-release-sdk.sh
           cache: true
       - name: Install pkg-config
         run: brew install pkgconf

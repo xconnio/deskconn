@@ -33,7 +33,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: xconnio/xconn
-          ref: 597daa67dd97132f6727c3ca23f504104cfdf0b2  # v0.9.3
+          ref: ff9ee1d81698155f3bfcb98a9eaf204e96b3bf25  # v0.10.0
           path: xconn-source
           persist-credentials: false
 
@@ -41,7 +41,7 @@ jobs:
         working-directory: xconn-source
         run: |
           rustup toolchain install 1.99.0 --profile minimal
-          cargo +1.99.0 build --release --locked -p xconn-cli --bin xconn
+          cargo +1.99.0 build --release --locked -p xconn --features cli --bin xconn
 
       # The same check deploy.sh runs on the VPS, which also loads the TLS files: the runner
       # has no Let's Encrypt certificate, so a throwaway one stands in for it.
@@ -54,7 +54,7 @@ jobs:
             -subj /CN=api.deskconn.com -keyout "$tls/privkey.pem" -out "$tls/fullchain.pem"
           sed "s|/etc/letsencrypt/live/api.deskconn.com/|$tls/|g" deploy/cloud-router/router.yaml \
             > "$RUNNER_TEMP/router.yaml"
-          xconn-source/target/release/xconn router validate --config "$RUNNER_TEMP/router.yaml"
+          xconn-source/target/release/xconn validate --config "$RUNNER_TEMP/router.yaml"
 
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'push'
