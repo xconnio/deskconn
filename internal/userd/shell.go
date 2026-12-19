@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 
@@ -260,8 +261,10 @@ func (p *interactiveShellSession) startPtySession(transport shellTransport, shel
 	})
 	// go-pty keeps its own slave fd open for the pty's lifetime; without closing
 	// it here, the master's Read never sees EOF/EIO after the child exits, since
-	// the kernel still sees an open slave reference in this process.
-	if unixPtmx, ok := ptmx.(pty.UnixPty); ok {
+	// the kernel still sees an open slave reference in this process. macOS
+	// discards output the master hasn't read yet when the slave's last fd
+	// closes, so there closePtyOnProcessExit closes it once the output is read.
+	if unixPtmx, ok := ptmx.(pty.UnixPty); ok && runtime.GOOS != "darwin" {
 		_ = unixPtmx.Slave().Close()
 	}
 
