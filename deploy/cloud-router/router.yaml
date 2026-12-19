@@ -2,19 +2,27 @@
 version: '1'
 loglevel: info
 
+# The certificate of every listener but the account service's.
+tls:
+  cert: /etc/letsencrypt/live/api.deskconn.com/fullchain.pem
+  key: /etc/letsencrypt/live/api.deskconn.com/privkey.pem
+
 listen:
   # The account service, on the deskconn Docker network: Compose publishes it on the host's
   # loopback only.
-  rawsocket: 0.0.0.0:8084
+  rawsocket:
+    address: 0.0.0.0:8084
+    tls: false
+  # QUIC and WebTransport share UDP 443, told apart by ALPN. 8081 and 8082 (WebTransport
+  # on /wamp) stay for apps that still use them.
   quic:
-    address: 0.0.0.0:8081
-    cert: /etc/letsencrypt/live/api.deskconn.com/fullchain.pem
-    key: /etc/letsencrypt/live/api.deskconn.com/privkey.pem
+    - address: 0.0.0.0:443
+    - address: 0.0.0.0:8081
   webtransport:
-    address: 0.0.0.0:8082
-    path: /wamp
-    cert: /etc/letsencrypt/live/api.deskconn.com/fullchain.pem
-    key: /etc/letsencrypt/live/api.deskconn.com/privkey.pem
+    - address: 0.0.0.0:443
+      path: /xconn
+    - address: 0.0.0.0:8082
+      path: /wamp
 
 realms:
   com.deskconn:
