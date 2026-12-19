@@ -10,7 +10,7 @@ services:
     image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
     container_name: deskconn-xconn
     entrypoint: ["/cloud-router/xconn"]
-    command: ["router", "start", "--config", "/cloud-router/router.yaml"]
+    command: ["serve", "--config", "/cloud-router/router.yaml"]
     restart: unless-stopped
     stop_grace_period: 3s
     # For App Store review, set XCONN_IAM_REVIEW_EMAIL and XCONN_IAM_REVIEW_CODE
