@@ -3,8 +3,11 @@
 package userd
 
 import (
+	"errors"
 	"os"
+	"runtime"
 	"syscall"
+	"time"
 
 	pty "github.com/aymanbagabas/go-pty"
 	"golang.org/x/sys/unix"
@@ -39,12 +42,42 @@ func killShellProcessGroup(pid int) {
 	_ = syscall.Kill(-pid, syscall.SIGKILL)
 }
 
-// closePtyOnProcessExit is a no-op here: a Unix pty's master Read already
+// closePtyOnProcessExit is a no-op on Linux: a pty's master Read already
 // returns EOF/EIO once the process exits and its slave-side fd references
 // are gone (see startPtySession's Slave().Close()), so startOutputReader
 // unblocks on its own without this. See shell_windows.go for why ConPTY
 // needs the explicit close instead.
-func closePtyOnProcessExit(*ptySession, pty.Pty) {}
+//
+// On macOS, the last close of the slave discards output the master hasn't
+// read yet, and a short command can exit before startOutputReader starts. So
+// startPtySession keeps this process's slave fd open, and it is closed here
+// once the reader has read all of the command's output.
+func closePtyOnProcessExit(_ *ptySession, ptmx pty.Pty) {
+	unixPtmx, ok := ptmx.(pty.UnixPty)
+	if runtime.GOOS != "darwin" || !ok {
+		return
+	}
+	for ptyHasOutput(unixPtmx) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	_ = unixPtmx.Slave().Close()
+}
+
+// ptyHasOutput reports whether ptmx's master has output left to read. It uses
+// select, as macOS's poll doesn't support ttys. A closed pty has none.
+func ptyHasOutput(ptmx pty.UnixPty) bool {
+	pending := false
+	err := ptmx.Control(func(fd uintptr) {
+		if fd >= unix.FD_SETSIZE {
+			return
+		}
+		var readable unix.FdSet
+		readable.Set(int(fd))
+		n, err := unix.Select(int(fd)+1, &readable, nil, nil, &unix.Timeval{})
+		pending = errors.Is(err, unix.EINTR) || (err == nil && n > 0)
+	})
+	return err == nil && pending
+}
 
 // signaledExitCode is 128+N for a process killed by signal N, as shells report it.
 func signaledExitCode(state *os.ProcessState) int {
