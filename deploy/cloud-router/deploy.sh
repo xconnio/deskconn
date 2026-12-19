@@ -98,7 +98,7 @@ trap 'exit 1' HUP INT TERM
 image=$(docker compose --project-directory "$home" -f "$home/compose.yaml.next" config --images)
 docker pull --quiet "$image"
 docker run --rm --network none --volume "$release:/cloud-router:ro" --volume /etc/letsencrypt:/etc/letsencrypt:ro \
-  --entrypoint /cloud-router/xconn "$image" router validate --config /cloud-router/router.yaml
+  --entrypoint /cloud-router/xconn "$image" validate --config /cloud-router/router.yaml
 
 if $legacy && docker container inspect "$legacy_name" >/dev/null 2>&1; then
   docker rm "$legacy_name"
