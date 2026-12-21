@@ -77,6 +77,8 @@ realms:
         - {uri: io.xconn.iam.principal.delete, match: exact, allow: [call]}
       # The shell site's key: the same here. On the machines, only shells.
       'user:shell': *machines_site
+      # The review site's key: the same here. On the machines, only what its editor needs.
+      'user:review': *machines_site
       'user:cryptosign':
         - {uri: io.xconn.iam., allow: [call]}
         - {uri: com.deskconn.webrtc., allow: [call, register, subscribe, publish]}
@@ -102,7 +104,7 @@ iam:
   role: 'user:cryptosign'
   password_role: 'user:cra'
   service_role: 'xconnio:deskconn:cloud:service:account'
-  key_roles: ['user:share', 'user:files', 'user:shell']
+  key_roles: ['user:share', 'user:files', 'user:shell', 'user:review']
   # The router's own database (compose.yaml mounts it).
   store: {sqlite: /var/lib/deskconn-router/router.db}
   sender: {procedure: com.deskconn.email.send}
@@ -113,7 +115,7 @@ iam:
       - com.deskconn.share.release
       - com.deskconn.share.sync
     meta_api: true                      # machines watch wamp.session.on_leave
-    key_roles: ['user:files', 'user:shell']   # the files and shell sites' keys, with their roles below
+    key_roles: ['user:files', 'user:shell', 'user:review']   # the files, shell and review sites' keys, with their roles below
     roles:
       member: &member
         - {uri: com.deskconn., allow: [call]}
@@ -150,6 +152,26 @@ iam:
       'user:shell':
         - {uri: com.deskconn.terminal.stream, match: exact, allow: [call]}
         - {uri: com.deskconn.shell.stream, match: exact, allow: [call]}
+        - {uri: com.deskconn.key.exchange, match: exact, allow: [call]}
+        - {uri: com.deskconn.ping, match: exact, allow: [call]}
+        - {uri: com.deskconn.webrtc.offer, match: exact, allow: [call]}
+        - *offerer_candidates
+        - *answerer_candidates
+        - {uri: io.xconn.peer.resolve, match: exact, allow: [call]}
+        - {uri: io.xconn.peer.offer, match: exact, allow: [call]}
+        - {uri: io.xconn.peer.offer.restart, match: exact, allow: [call]}
+        - {uri: io.xconn.peer.offerer_candidates, match: exact, allow: [publish]}
+        - {uri: io.xconn.peer.answerer_candidates, match: exact, allow: [subscribe]}
+      # The review site's key: opening and saving files, their git changes, and a direct connection
+      # to the machine, only, as the machine allows too. Not deleting or moving files.
+      'user:review':
+        - {uri: com.deskconn.file.browse, match: exact, allow: [call]}
+        - {uri: com.deskconn.file.cat, match: exact, allow: [call]}
+        - {uri: com.deskconn.file.edit, match: exact, allow: [call]}
+        - {uri: com.deskconn.file.stream.init, match: exact, allow: [call]}
+        - {uri: com.deskconn.file.stream.write, match: exact, allow: [call]}
+        - {uri: com.deskconn.git.status, match: exact, allow: [call]}
+        - {uri: com.deskconn.git.original, match: exact, allow: [call]}
         - {uri: com.deskconn.key.exchange, match: exact, allow: [call]}
         - {uri: com.deskconn.ping, match: exact, allow: [call]}
         - {uri: com.deskconn.webrtc.offer, match: exact, allow: [call]}

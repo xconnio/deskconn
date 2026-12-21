@@ -16,13 +16,16 @@ const (
 	// RoleShell is the shell site's (shell.deskconn.com): shells. They can do what the machine's
 	// user can, but the key can't change the machine's settings or who may use it.
 	RoleShell = siteRolePrefix + "shell"
+	// RoleReview is the review site's (review.deskconn.com): opening and saving files in its editor,
+	// and their git changes. Not deleting, moving or searching files, as the files site may.
+	RoleReview = siteRolePrefix + "review"
 )
 
 // ProcedureFilePrefix is the file procedures' and file streams' prefix.
 const ProcedureFilePrefix = "com.deskconn.file."
 
 // SiteRoles are the sites' roles this machine serves.
-func SiteRoles() []string { return []string{RoleFiles, RoleShell} }
+func SiteRoles() []string { return []string{RoleFiles, RoleShell, RoleReview} }
 
 // IsSiteRole reports whether role is a site's key's, not an account's: one this version doesn't
 // know too, which may call nothing.
@@ -53,6 +56,19 @@ func SiteProcedures(role string) []string {
 		}
 	case RoleShell:
 		return []string{ProcedureKeyExchange, ProcedurePing, ProcedureShellStream, ProcedureTerminalStream}
+	case RoleReview:
+		// Init and write save a new file, edit an existing one.
+		return []string{
+			ProcedureKeyExchange,
+			ProcedurePing,
+			ProcedureFileBrowse,
+			ProcedureFileCat,
+			ProcedureFileEdit,
+			ProcedureFileInitStream,
+			ProcedureFileWriteStream,
+			ProcedureGitStatus,
+			ProcedureGitOriginal,
+		}
 	default:
 		return nil
 	}

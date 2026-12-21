@@ -27,12 +27,14 @@ func TestSitesReachOnlyTheirProcedures(t *testing.T) {
 
 	const settings = "com.deskconn.admin.capabilities.set"
 	procedures := []string{
-		common.ProcedureTerminalStream, common.ProcedureShellStream, common.ProcedureFileBrowse, settings,
+		common.ProcedureTerminalStream, common.ProcedureShellStream, common.ProcedureFileBrowse,
+		common.ProcedureFileDelete, settings,
 	}
 	allowed := map[string][]string{
-		common.RoleShell: {common.ProcedureTerminalStream, common.ProcedureShellStream},
-		common.RoleFiles: {common.ProcedureFileBrowse},
-		common.RoleOwner: procedures,
+		common.RoleShell:  {common.ProcedureTerminalStream, common.ProcedureShellStream},
+		common.RoleFiles:  {common.ProcedureFileBrowse, common.ProcedureFileDelete},
+		common.RoleReview: {common.ProcedureFileBrowse},
+		common.RoleOwner:  procedures,
 	}
 	for name, router := range map[string]*api.Router{"device": device, "applications": apps} {
 		callee, err := api.ConnectInMemory(router, deviceRealm)
