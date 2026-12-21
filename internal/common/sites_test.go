@@ -9,8 +9,8 @@ import (
 )
 
 // TestSitesMayOnlyCallTheirProcedures: the files site's key reaches files, and not a shell, the
-// shell site's a shell, and not files, and neither the machine's settings or its shares. A site
-// this version doesn't know reaches nothing.
+// shell site's a shell, and not files, the review site's only what its editor needs of files, and
+// none the machine's settings or its shares. A site this version doesn't know reaches nothing.
 func TestSitesMayOnlyCallTheirProcedures(t *testing.T) {
 	files := []string{
 		common.ProcedureFileBrowse, common.ProcedureFileWriteStream, common.ProcedureFileCat,
@@ -31,6 +31,14 @@ func TestSitesMayOnlyCallTheirProcedures(t *testing.T) {
 	check(common.RoleFiles, false, append(shell, neither...))
 	check(common.RoleShell, true, append(shell, common.ProcedureKeyExchange))
 	check(common.RoleShell, false, append(files, neither...))
+	check(common.RoleReview, true, []string{
+		common.ProcedureKeyExchange, common.ProcedurePing, common.ProcedureFileBrowse, common.ProcedureFileCat,
+		common.ProcedureFileEdit, common.ProcedureFileInitStream, common.ProcedureFileWriteStream,
+		common.ProcedureGitStatus, common.ProcedureGitOriginal,
+	})
+	check(common.RoleReview, false, append(append(shell, neither...),
+		common.ProcedureFileDelete, common.ProcedureFileRename, common.ProcedureFileCopy,
+		common.ProcedureFileSearch, common.ProcedureFileReadStream, common.ProcedureCapabilitiesList))
 	check("user:later", false, append(append(files, shell...), common.ProcedureKeyExchange))
 
 	require.True(t, common.IsSiteRole("user:later"))
