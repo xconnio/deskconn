@@ -26,6 +26,7 @@ type Machine struct {
 	Name         string       `json:"name" yaml:"name"`
 	Organization Organization `json:"organization" yaml:"organization"`
 	Realm        string       `json:"realm" yaml:"realm"`
+	Role         string       `json:"role,omitempty" yaml:"role,omitempty"` // the user's, e.g. RoleOwner
 	Alias        string       `yaml:"alias"`
 	Connected    bool         `yaml:"-" json:"-"`
 }

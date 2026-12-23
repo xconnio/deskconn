@@ -112,6 +112,8 @@ func runUserd(settings serveSettings) {
 	}
 
 	deskconnApis := userd.NewDeskconn(isDesktop, cfgDirectory)
+	updates := newUpdater()
+	deskconnApis.ServeUpdates(updates)
 	deskconnApis.SetTerminalHistoryLimits(settings.terminalHistory, settings.terminalHistoryTotal)
 	var access *xconnd.Access
 	if standaloneUsers != nil {
@@ -135,7 +137,7 @@ func runUserd(settings serveSettings) {
 	if err := deskconnApis.Register(session); err != nil {
 		log.Fatalf("failed to register app-layer procedures: %v", err)
 	}
-	if err := registerLocalProcedures(session, deskconnApis, clientSessions, cfgDirectory); err != nil {
+	if err := registerLocalProcedures(session, deskconnApis, clientSessions, updates, cfgDirectory); err != nil {
 		log.Fatalf("failed to register CLI-facing procedures: %v", err)
 	}
 
@@ -400,7 +402,7 @@ func loginMethods(password bool, keys int) string {
 
 // registerLocalProcedures registers the CLI-facing procedures on session.
 func registerLocalProcedures(session *xconn.Session, deskconnApis *userd.Deskconn,
-	clientSessions *userd.ClientSessions, cfgDirectory string) error {
+	clientSessions *userd.ClientSessions, updates *updater, cfgDirectory string) error {
 	handlers := map[string]xconn.InvocationHandler{
 		common.ProcedureProxyFileOp:      userd.ProxyFileOpHandler(clientSessions, cfgDirectory),
 		common.ProcedureProxyStream:      userd.ProxyStreamHandler(clientSessions, cfgDirectory),
@@ -458,6 +460,8 @@ func registerLocalProcedures(session *xconn.Session, deskconnApis *userd.Deskcon
 	}
 
 	maps.Copy(handlers, userd.NewAuth(clientSessions, cfgDirectory).Handlers())
+	maps.Copy(handlers, userd.NewMachines(clientSessions, cfgDirectory).Handlers())
+	maps.Copy(handlers, userd.LocalUpdateHandlers(updates))
 	if xconnd.CanServeLocalFilePaths(cfgDirectory) {
 		handlers[common.ProcedureProxyUpload] = userd.ProxyUploadHandler(clientSessions, cfgDirectory)
 	}

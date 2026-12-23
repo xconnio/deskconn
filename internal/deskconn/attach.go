@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
+	"slices"
 	"time"
 
 	log "github.com/sirupsen/logrus"
@@ -125,4 +127,34 @@ func writeCredentialsFile(realm, machineID, publicKey, privateKey string) error 
 
 	data = append(data, '\n')
 	return os.WriteFile(credFilePath, data, 0600)
+}
+
+// DetachMachine removes the machine authID is from the signed-in account and from the machines
+// saved in config.yml, returning it as it was there. This machine's credentials go with it: its
+// daemon then stops serving it, and it can be attached again.
+func DetachMachine(ctx context.Context, cfgDirectory, authID string) (common.Machine, error) {
+	session, err := ConnectCloudRealmContext(ctx, cfgDirectory)
+	if err != nil {
+		return common.Machine{}, err
+	}
+	defer func() { _ = session.Leave() }()
+	if err := Detach(session, authID); err != nil {
+		return common.Machine{}, err
+	}
+
+	if own, ok := thisMachineCredentials(cfgDirectory); ok && own.AuthID == authID {
+		if err := os.Remove(filepath.Join(cfgDirectory, common.CredentialsFile)); err != nil {
+			return common.Machine{}, fmt.Errorf("machine detached, but failed to remove its credentials: %w", err)
+		}
+	}
+	machines, err := common.MachinesFromCfg(cfgDirectory)
+	if err != nil {
+		return common.Machine{}, fmt.Errorf("machine detached, but failed to read the saved machines: %w", err)
+	}
+	i := slices.IndexFunc(machines, func(machine common.Machine) bool { return machine.Authid == authID })
+	if i < 0 {
+		return common.Machine{}, nil
+	}
+	detached := machines[i]
+	return detached, CacheMachines(cfgDirectory, slices.Delete(machines, i, i+1))
 }

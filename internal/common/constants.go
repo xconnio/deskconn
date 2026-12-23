@@ -53,6 +53,18 @@ const (
 	// list. They're desk setup's: the machine's own user chooses what it serves.
 	ProcedureFeaturesList = LocalProcedurePrefix + "features.list"
 	ProcedureFeaturesSet  = LocalProcedurePrefix + "features.set"
+	// ProcedureMachineRefresh fetches the account's machines from the cloud and saves them in
+	// config.yml, as desk ls --refresh does. ProcedureMachineDetach takes a machine's authid and
+	// removes it from the account, online or not; the cloud lets only its owner. This machine's
+	// credentials go with it, so it can be attached again.
+	ProcedureMachineRefresh = LocalProcedurePrefix + "machine.refresh"
+	ProcedureMachineDetach  = LocalProcedurePrefix + "machine.detach"
+	// ProcedureUpdate and ProcedureUpdateStatus are ProcedureMachineUpdate and
+	// ProcedureMachineVersion for this machine itself, signed in or not, returning the
+	// MachineVersion as a dict. ProcedureUpdateLatest returns the latest release's version.
+	ProcedureUpdate       = LocalProcedurePrefix + "update"
+	ProcedureUpdateStatus = LocalProcedurePrefix + "update.status"
+	ProcedureUpdateLatest = LocalProcedurePrefix + "update.latest"
 
 	LocalRealm = "local.deskconn"
 
@@ -147,6 +159,15 @@ const (
 )
 
 const ProcedureFileCat = "com.deskconn.file.cat"
+
+// ProcedureMachineVersion returns the machine's MachineVersion. ProcedureMachineUpdate, for its
+// owner only, starts installing the latest release and returns the same without waiting: the
+// update ends with the daemon restarting, so callers ask ProcedureMachineVersion until it says
+// the new version. Both are end-to-end encrypted and take an empty JSON object.
+const (
+	ProcedureMachineVersion = "com.deskconn.machine.version"
+	ProcedureMachineUpdate  = ProcedureAdminPrefix + "machine.update"
+)
 
 // ProcedureCapabilitiesList lists the apps the frontend may show and whether each is
 // enabled. Apps served outside userd, like media-app's, are listed while their process
