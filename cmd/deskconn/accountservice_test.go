@@ -156,8 +156,8 @@ func TestAccountServiceMachines(t *testing.T) {
 
 	listed, err = accountServiceMachines(session)
 	require.NoError(t, err)
-	require.Equal(t, []common.Machine{{ID: testResourceID, Authid: "machine-id", Name: "laptop", Realm: "realm-1"}},
-		listed)
+	require.Equal(t, []common.Machine{{ID: testResourceID, Authid: "machine-id", Name: "laptop", Realm: "realm-1",
+		Role: common.RoleOwner}}, listed)
 
 	require.NoError(t, accountServiceDetach(session, "machine-id"))
 	require.Equal(t, []any{testResourceID}, calls[procedureResourceDelete])

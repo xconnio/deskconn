@@ -162,6 +162,20 @@ func restartUserd() error {
 	return nil
 }
 
+// restartUserdFromWithin has the deskconn service restart this process, its daemon, without
+// waiting for it: systemd and launchd restart it whatever becomes of the command that asked.
+func restartUserdFromWithin() error {
+	cmd := exec.Command("systemctl", "--user", "restart", "--no-block", serviceName) // nolint: gosec
+	if runtime.GOOS == goosDarwin {
+		cmd = exec.Command("launchctl", "kickstart", "-k", launchdTarget()) // nolint: gosec
+		forgetFullDiskAccess()
+	}
+	if output, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("failed to restart %s: %w: %s", serviceName, err, strings.TrimSpace(string(output)))
+	}
+	return nil
+}
+
 // legacyServeArgs match how install.sh had the service run the daemon before desk serve
 // managed: "serve --mode user", in the systemd unit's ExecStart or the launchd plist's
 // ProgramArguments.

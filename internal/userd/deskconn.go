@@ -38,6 +38,8 @@ type Deskconn struct {
 	standaloneUsers *StandaloneUsers
 	// terminalAccess is who may use persistent terminals (see terminalaccess.go).
 	terminalAccess terminalAccess
+	// updater updates this machine, or nil where nothing does (see ServeUpdates).
+	updater Updater
 	// shares are the files, folders and secrets this machine shares (see internal/share).
 	shares *share.Store
 }
@@ -94,6 +96,10 @@ func (d *Deskconn) Register(session *xconn.Session) error {
 		common.ProcedurePing: func(_ context.Context, _ *xconn.Invocation) *xconn.Result {
 			return xconn.NewResult()
 		},
+	}
+	if d.updater != nil {
+		handlers[common.ProcedureMachineVersion] = d.handleMachineVersion
+		handlers[common.ProcedureMachineUpdate] = d.handleMachineUpdate
 	}
 	if d.standaloneUsers != nil {
 		handlers[common.ProcedureStandaloneUsersList] = d.handleStandaloneUsersList
