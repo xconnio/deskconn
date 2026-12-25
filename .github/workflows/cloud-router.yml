@@ -33,7 +33,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: xconnio/xconn
-          ref: ff9ee1d81698155f3bfcb98a9eaf204e96b3bf25  # v0.10.0
+          ref: 3d00c0c3c57a25482678956cd24162e8c79ada30  # Includes Yamux over WebSocket
           path: xconn-source
           persist-credentials: false
 
