@@ -8,6 +8,10 @@ tls:
   key: /etc/letsencrypt/live/api.deskconn.com/privkey.pem
 
 listen:
+  # Host nginx terminates TLS for WebSocket upgrades on TCP 443.
+  websocket:
+    address: 0.0.0.0:8080
+    tls: false
   # The account service, on the deskconn Docker network: Compose publishes it on the host's
   # loopback only.
   rawsocket:
