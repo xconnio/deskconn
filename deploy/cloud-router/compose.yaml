@@ -22,7 +22,9 @@ services:
     # HTTP/3 (listen 443 quic) there.
     ports:
       - "443:443/udp"
+      # Legacy plaintext WebSocket and the shared TLS listener for nginx SNI passthrough.
       - "127.0.0.1:8085:8080"
+      - "127.0.0.1:8086:8086"
       - "8081:8081/udp"
       - "8082:8082/udp"
       - "127.0.0.1:8084:8084"
