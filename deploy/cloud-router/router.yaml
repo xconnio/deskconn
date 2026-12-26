@@ -8,10 +8,13 @@ tls:
   key: /etc/letsencrypt/live/api.deskconn.com/privkey.pem
 
 listen:
-  # Host nginx terminates TLS for WebSocket upgrades on TCP 443.
+  # nginx forwards TLS to 8086 for both protocols. Keep the old plaintext WebSocket listener on 8080.
   websocket:
-    address: 0.0.0.0:8080
-    tls: false
+    - address: 0.0.0.0:8080
+      tls: false
+    - address: 0.0.0.0:8086
+  yamux:
+    address: 0.0.0.0:8086
   # The account service, on the deskconn Docker network: Compose publishes it on the host's
   # loopback only.
   rawsocket:
